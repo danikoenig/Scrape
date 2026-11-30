@@ -109,12 +109,12 @@ private:
     DragPill dragPill;
 
     // Header
-    juce::ToggleButton chromaticButton, polyButton;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chromaticAtt, polyAtt;
+    juce::ToggleButton chromaticButton, polyButton, reverseButton { "REVERSE" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chromaticAtt, polyAtt, reverseAtt;
     RootPill rootPill;
     std::unique_ptr<juce::TextEditor> rootEditor;
 
-    Knob kTranspose, kVelocity, kGain;
+    Knob kStart, kLength, kTranspose, kVelocity, kGain;
     Knob kAttack, kHold, kDecay, kRelease;
     Knob kPitchAmt, kPitchDecay, kTone, kLowCut, kHighCut;
 

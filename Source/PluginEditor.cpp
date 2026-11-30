@@ -199,8 +199,16 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     rootPill.onDoubleClick = [this] { juce::PopupMenu::dismissAllActiveMenus(); showRootEditor(); };
     addAndMakeVisible (rootPill);
 
+    reverseButton.getProperties().set ("style", "labelled");
+    reverseButton.getProperties().set ("accent", accent.toString());
+    reverseButton.setTooltip ("Play the trimmed part backwards");
+    addAndMakeVisible (reverseButton);
+    reverseAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, ParamIDs::reverse, reverseButton);
+
     // Knobs
     auto& a = processor.apvts;
+    kStart.setup      (*this, a, ParamIDs::start,      "Start",       accent, true);
+    kLength.setup     (*this, a, ParamIDs::length,     "Length",      accent, true);
     kTranspose.setup  (*this, a, ParamIDs::transpose,  "Transpose",   accent, true);
     kVelocity.setup   (*this, a, ParamIDs::velocity,   "Velocity",    accent, true);
     kGain.setup       (*this, a, ParamIDs::gain,       "Gain",        accent2, true);
@@ -348,7 +356,8 @@ void ScrapeEditor::resized()
     mPitch.bounds = right.removeFromTop (cardH);
 
     auto knobArea = [] (const juce::Rectangle<int>& b) { return b.reduced (8, 0).withTrimmedTop (26).withTrimmedBottom (6); };
-    Knob::layoutRow (knobArea (mPlay.bounds).withTrimmedRight (knobArea (mPlay.bounds).getWidth() * 2 / 5), { &kTranspose, &kVelocity, &kGain }, 14);
+    Knob::layoutRow (knobArea (mPlay.bounds), { &kStart, &kLength, &kTranspose, &kVelocity, &kGain }, 14);
+    reverseButton.setBounds (mPlay.bounds.getRight() - 106, mPlay.bounds.getY() + 5, 94, 18);
     Knob::layoutRow (knobArea (mAmp.bounds), { &kAttack, &kHold, &kDecay, &kRelease }, 14);
     Knob::layoutRow (knobArea (mPitch.bounds), { &kPitchAmt, &kPitchDecay, &kTone, &kLowCut, &kHighCut }, 14);
 }

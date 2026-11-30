@@ -35,8 +35,8 @@ ScrapeProcessor::ScrapeProcessor()
     const char* ids[] = { ParamIDs::start, ParamIDs::length, ParamIDs::transpose, ParamIDs::pitchAmt,
                           ParamIDs::pitchDecay, ParamIDs::attack, ParamIDs::hold, ParamIDs::decay,
                           ParamIDs::release, ParamIDs::tone, ParamIDs::lowCut, ParamIDs::highCut,
-                          ParamIDs::velocity, ParamIDs::gain, ParamIDs::chromatic, ParamIDs::poly };
-    for (int i = 0; i < 16; ++i)
+                          ParamIDs::velocity, ParamIDs::gain, ParamIDs::chromatic, ParamIDs::poly, ParamIDs::reverse };
+    for (int i = 0; i < 17; ++i)
     {
         p[i] = apvts.getRawParameterValue (ids[i]);
         jassert (p[i] != nullptr);
@@ -95,6 +95,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ScrapeProcessor::createLayou
 
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::chromatic, 1 }, "Chromatic", true));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::poly, 1 }, "Poly", true));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::reverse, 1 }, "Reverse", false));
 
     return layout;
 }
@@ -571,8 +572,10 @@ void ScrapeProcessor::startVoice (int note, int midiVelocity, const SampleData* 
         const double start = (double) param (pStart) * n;
         const double len   = (double) param (pLength) * (n - start);
         v.sampleActive = true;
-        v.position = start;
-        v.endPosition = juce::jmin ((double) n - 1.0, start + len);
+        const double regionEnd = juce::jmin ((double) n - 1.0, start + len);
+        v.reversed = param (pReverse) > 0.5f;
+        v.position     = v.reversed ? regionEnd : start;
+        v.endPosition  = v.reversed ? start : regionEnd;
         v.baseIncrement = s->sampleRate / currentSampleRate;
     }
 
@@ -651,7 +654,7 @@ void ScrapeProcessor::renderVoices (juce::AudioBuffer<float>& out, int startSamp
                 const float frac = (float) (v.position - idx);
                 auto at = [&] (int ch, int k) { return s->buffer.getSample (ch, juce::jlimit (0, n - 1, k)); };
 
-                const double remaining = v.endPosition - v.position;
+                const double remaining = v.reversed ? v.position - v.endPosition : v.endPosition - v.position;
                 const double inc = v.baseIncrement * std::exp2 ((transpose + v.noteOffset + pitchAmt * pe) / 12.0f);
                 const float  endGain = (float) juce::jlimit (0.0, 1.0, (remaining / inc) / endFade);
 
@@ -663,8 +666,8 @@ void ScrapeProcessor::renderVoices (juce::AudioBuffer<float>& out, int startSamp
                 l += sl * amp;
                 r += sr2 * amp;
 
-                v.position += inc;
-                if (v.position >= v.endPosition || (v.envStage == 2 && v.envLevel <= envFloor))
+                v.position += v.reversed ? -inc : inc;
+                if ((v.reversed ? v.position <= v.endPosition : v.position >= v.endPosition) || (v.envStage == 2 && v.envLevel <= envFloor))
                     v.sampleActive = false;
             }
 
