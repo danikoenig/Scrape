@@ -101,6 +101,17 @@ namespace PageCapture
     status('Capturing page audio');
   };
 
+  // WebKit startet AudioContexts nur nach einer Nutzer-Geste. Der REC-Klick ist nativ, also zaehlt er nicht:
+  // beim ersten Klick/Tastendruck in der Seite den Kontext anlegen und starten.
+  function unlock() {
+    try {
+      if (!S.mctx) S.mctx = new AC();
+      if (S.mctx.state === 'suspended') S.mctx.resume();
+      S.ctxs.forEach(function (sp, ctx) { if (ctx.state === 'suspended') ctx.resume(); });
+    } catch (e) {}
+  }
+  ['pointerdown', 'keydown', 'touchend', 'click'].forEach(function (ev) { document.addEventListener(ev, unlock, true); });
+
   document.addEventListener('play', function (e) {
     if (S.armed && e.target instanceof HTMLMediaElement) hook(e.target);
   }, true);
