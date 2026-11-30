@@ -444,6 +444,15 @@ void ScrapeProcessor::finishRecording()
         return;
     }
 
+    // Web-Audio liefert manchmal nur einen Kanal. Ist eine Seite ueber den ganzen Take exakt still, wird der andere Kanal kopiert.
+    if (buf.getNumChannels() == 2)
+    {
+        const int len = buf.getNumSamples();
+        const float pl = buf.getMagnitude (0, 0, len), pr = buf.getMagnitude (1, 0, len);
+        if (pl > 0.0005f && pr < 1.0e-6f)      buf.copyFrom (1, 0, buf, 0, 0, len);
+        else if (pr > 0.0005f && pl < 1.0e-6f) buf.copyFrom (0, 0, buf, 1, 0, len);
+    }
+
     const auto folder = getRecordingsFolder();
     const auto name = "Scrape_" + juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S");
     const auto file = writeWav (buf, sr, folder, name);

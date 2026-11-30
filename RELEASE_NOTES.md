@@ -1,3 +1,7 @@
+## Scrape 1.1.3
+
+- Fixed: if one channel of a take is completely silent, the other one is copied, so recordings are no longer left-only
+
 ## Scrape 1.1.2
 
 - Fixed: TAP recordings were left-channel only. Both channels are recorded now
