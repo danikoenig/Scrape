@@ -216,7 +216,7 @@ bool ScrapeProcessor::loadSample (const juce::File& file, bool resetTrim)
         detected = det;
     }
     rootFromName = fromName;
-    rootOverride = rootAuto;
+    rootOverride = fromName ? rootAuto : rootNone;
     updateEffectiveRoot();
 
     sendChangeMessage();
@@ -473,6 +473,13 @@ void ScrapeProcessor::finishRecording()
         const float pl = buf.getMagnitude (0, 0, len), pr = buf.getMagnitude (1, 0, len);
         if (pl > 0.0005f && pr < 1.0e-6f)      buf.copyFrom (1, 0, buf, 0, 0, len);
         else if (pr > 0.0005f && pl < 1.0e-6f) buf.copyFrom (0, 0, buf, 1, 0, len);
+    }
+
+    // Jede Aufnahme auf -1 dBFS Spitze bringen: leise Quellen (Loopback, Browser-Lautstaerke) klingen sonst viel leiser als alles andere
+    {
+        const float pk = buf.getMagnitude (0, buf.getNumSamples());
+        if (pk > 1.0e-4f)
+            buf.applyGain (juce::Decibels::decibelsToGain (-1.0f) / pk);
     }
 
     const auto folder = getRecordingsFolder();
@@ -892,9 +899,11 @@ void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
             return;
 
         const juce::String path = state.getProperty ("samplePath").toString();
-        const int savedRoot = (int) state.getProperty ("rootOverride", rootAuto);
+        const int savedRoot = (int) state.getProperty ("rootOverride", rootNone);
         lastUrl = state.getProperty ("lastUrl").toString();
         captureSource = (int) state.getProperty ("captureSource", (int) CaptureSource::tap);
+        if (captureSource.load() == (int) CaptureSource::page && ProcessTap::isSupported())
+            captureSource = (int) CaptureSource::tap;
         inputDevice = state.getProperty ("inputDevice").toString();
         inputChannel = (int) state.getProperty ("inputChannel", 0);
         inputCount = (int) state.getProperty ("inputCount", 2);

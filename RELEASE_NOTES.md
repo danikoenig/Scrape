@@ -1,3 +1,9 @@
+## Scrape 1.2.1
+
+- Recordings are normalised to -1 dBFS, so every take is as loud as the rest of your project (before: as quiet as the source, e.g. a loopback input)
+- The pitch detection is off by default: the root note is C3. "Detect pitch" in the root menu turns it on for tonal sounds
+- Simpler source menu: "Browser sound" or "Audio input"
+
 ## Scrape 1.2.0
 
 - New source INPUT: record from any audio input, e.g. a loopback channel pair (Loopback, BlackHole, or the loopback channels of your interface). Pick it in the source menu next to REC. Loopback devices are listed first

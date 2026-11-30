@@ -143,8 +143,8 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     addAndMakeVisible (statusLabel);
     addAndMakeVisible (levelBar);
 
-    sourceButton.setTooltip ("Where the sound comes from. TAP: the page's sound from the system (macOS 14.2+). "
-                             "PAGE: inside the web page. INPUT: an audio input, e.g. a loopback channel pair.");
+    sourceButton.setTooltip ("Where the sound comes from. BROWSER: the sound of the built-in browser (macOS asks once for audio capture). "
+                             "IN: any audio input, e.g. a loopback channel pair, if BROWSER does not work for you.");
     sourceButton.onClick = [this] { if (! processor.isRecording()) showSourceMenu(); };
     addAndMakeVisible (sourceButton);
 
@@ -458,10 +458,10 @@ void ScrapeEditor::showRootMenu()
 
     juce::PopupMenu m;
     m.addSectionHeader ("Root note (this key = original pitch)");
-    m.addItem (1, det.tonal ? (processor.isRootFromFileName() ? "Auto (from file name: " : "Auto (detected ")
+    m.addItem (1, det.tonal ? (processor.isRootFromFileName() ? "Detect pitch (from file name: " : "Detect pitch (")
                               + PitchDetector::noteName ((int) std::round (det.midi)) + ")"
-                            : juce::String (hasSample ? "Auto (no pitch detected)" : "Auto"), true, ov == rootAuto);
-    m.addItem (2, "Default (C3 = original pitch)", true, ov == rootNone);
+                            : juce::String (hasSample ? "Detect pitch (none found)" : "Detect pitch"), true, ov == rootAuto);
+    m.addItem (2, "C3 (default)", true, ov == rootNone);
     m.addItem (3, "Type root note...  (or double-click)");
     m.addSeparator();
     for (int oct = -1; oct <= 6; ++oct)
@@ -539,10 +539,10 @@ void ScrapeEditor::applyRootText()
 //==============================================================================
 void ScrapeEditor::updateSourceLabel()
 {
-    juce::String t = "TAP";
+    juce::String t = "BROWSER";
     switch (processor.getCaptureSource())
     {
-        case CaptureSource::page:  t = "PAGE"; break;
+        case CaptureSource::page:  t = "BROWSER"; break;
         case CaptureSource::input:
         {
             const int c = processor.getInputChannel() + 1;
@@ -558,8 +558,8 @@ void ScrapeEditor::showSourceMenu()
 {
     const auto cur = processor.getCaptureSource();
     juce::PopupMenu m;
-    m.addItem (1, "TAP  (system sound of the page)", ProcessTap::isSupported(), cur == CaptureSource::tap);
-    m.addItem (2, "PAGE  (inside the web page)", true, cur == CaptureSource::page);
+    // Browserton: TAP (macOS 14.2+) oder, auf aelteren Systemen, die Aufnahme innerhalb der Seite
+    m.addItem (1, "Browser sound", true, cur != CaptureSource::input);
     m.addSeparator();
 
     struct Pick { juce::String device; int first, count; };
@@ -601,8 +601,7 @@ void ScrapeEditor::showSourceMenu()
                      [safe = juce::Component::SafePointer<ScrapeEditor> (this), picks] (int res)
                      {
                          if (safe == nullptr || res <= 0) return;
-                         if (res == 1)      safe->processor.setCaptureSource (CaptureSource::tap);
-                         else if (res == 2) safe->processor.setCaptureSource (CaptureSource::page);
+                         if (res == 1)      safe->processor.setCaptureSource (ProcessTap::isSupported() ? CaptureSource::tap : CaptureSource::page);
                          else if (res >= 1000 && (size_t) (res - 1000) < picks->size())
                          {
                              const auto& p = (*picks)[(size_t) (res - 1000)];

@@ -199,7 +199,7 @@ private:
     std::atomic<bool>  previewRequested { false };
     std::atomic<int>   loadedNumSamples { 0 };
     std::atomic<double> loadedSampleRate { 44100.0 };
-    std::atomic<int>   rootOverride { rootAuto };
+    std::atomic<int>   rootOverride { rootNone };   // Standard: C3, Tonerkennung nur auf Wunsch
     std::atomic<float> effectiveRoot { noPitch };
     std::atomic<bool>  rootFromName { false };
 
