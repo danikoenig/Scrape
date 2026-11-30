@@ -1,3 +1,8 @@
+## Scrape 1.3.2
+
+- Browser sound: if none of the page's WebKit processes plays sound but another WebKit process does (for example the shared GPU process), that one is tapped too
+- The status line shows the level of every input stream while recording, e.g. "levels silent / -18 dB", to find out where the sound arrives
+
 ## Scrape 1.3.1
 
 - Slice mode like ReCycle: the sensitivity runs from 0 to 99 (more slices with higher values). The equal-parts option is gone, because a browser sound is not in sync with your project

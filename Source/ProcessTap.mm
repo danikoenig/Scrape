@@ -102,7 +102,18 @@ namespace
         }
 
         strict = ! mine.empty();
-        return strict ? mine : loose;
+        if (! strict)
+            return loose;
+
+        // Gibt keiner unserer WebKit-Prozesse Ton aus, aber ein anderer WebKit-Prozess schon (z.B. der gemeinsame
+        // GPU-Prozess), wird dieser dazugenommen.
+        bool anyMineOutputs = false;
+        for (auto o : mine)
+            anyMineOutputs = anyMineOutputs || processIsRunningOutput (o);
+        if (! anyMineOutputs)
+            for (auto o : loose)
+                mine.push_back (o);
+        return mine;
     }
 }
 
@@ -122,6 +133,8 @@ struct ProcessTap::Impl : private juce::Timer
     std::vector<float> scratchL, scratchR;
     std::atomic<int> layoutBuffers { 0 }, layoutChannels { 0 }, chosenStart { -1 };
     std::atomic<int> bufCh[8];
+    std::atomic<float> bufPeak[8];
+    juce::String procInfo;
     float candEnergy[8] {};
     int curCand = -1;
 
@@ -189,6 +202,7 @@ struct ProcessTap::Impl : private juce::Timer
         layoutChannels = 0;
         chosenStart = -1;
         for (auto& b : bufCh) b = 0;
+        for (auto& b : bufPeak) b = 0.0f;
         for (auto& e : candEnergy) e = 0.0f;
         curCand = -1;
         teardown();
@@ -301,6 +315,16 @@ struct ProcessTap::Impl : private juce::Timer
                         twoStart[count2++] = total;
                     total += ab.mNumberChannels;
                     frames = juce::jmin (frames, (int) (ab.mDataByteSize / (sizeof (float) * ab.mNumberChannels)));
+                }
+                for (UInt32 b = 0; b < in->mNumberBuffers && b < 8; ++b)
+                {
+                    const auto& ab = in->mBuffers[b];
+                    const float* d = static_cast<const float*> (ab.mData);
+                    const int cnt = frames * (int) ab.mNumberChannels;
+                    float pk = self->bufPeak[b].load();
+                    for (int i = 0; i < cnt; ++i)
+                        pk = juce::jmax (pk, std::abs (d[i]));
+                    self->bufPeak[b] = pk;
                 }
                 self->layoutBuffers = (int) in->mNumberBuffers;
                 self->layoutChannels = (int) total;
@@ -467,7 +491,12 @@ juce::String ProcessTap::getStatus() const
         juce::String layout;
         for (int b = 0; b < juce::jmin (8, impl->layoutBuffers.load()); ++b)
             layout += (b > 0 ? "+" : "") + juce::String (impl->bufCh[b].load());
-        s += " [in: " + layout + " ch, using " + juce::String (impl->chosenStart.load() + 1) + "/" + juce::String (impl->chosenStart.load() + 2) + "]";
+        juce::String lv;
+        for (int b = 0; b < juce::jmin (8, impl->layoutBuffers.load()); ++b)
+            lv += (b > 0 ? " / " : "") + (impl->bufPeak[b].load() < 1.0e-6f ? juce::String ("silent")
+                                                                              : juce::String (juce::Decibels::gainToDecibels (impl->bufPeak[b].load()), 0) + " dB");
+        s += " [in: " + layout + " ch, using " + juce::String (impl->chosenStart.load() + 1) + "/" + juce::String (impl->chosenStart.load() + 2)
+             + ", levels " + lv + "]";
     }
     return s;
 }
