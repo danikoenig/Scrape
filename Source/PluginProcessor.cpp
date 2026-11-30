@@ -320,6 +320,41 @@ WaveformPeaks ScrapeProcessor::getPeaks() const
     return peaks;
 }
 
+WaveformPeaks ScrapeProcessor::getPeaksRange (int s0, int s1, int bins) const
+{
+    WaveformPeaks p;
+    const juce::SpinLock::ScopedLockType sl (sampleLock);
+    if (currentSample == nullptr)
+        return p;
+    const auto& b = currentSample->buffer;
+    const int n = b.getNumSamples();
+    s0 = juce::jlimit (0, juce::jmax (0, n - 1), s0);
+    s1 = juce::jlimit (s0 + 1, n, s1);
+    bins = juce::jlimit (2, juce::jmax (2, s1 - s0), bins);
+    p.mins.assign ((size_t) bins, 0.0f);
+    p.maxs.assign ((size_t) bins, 0.0f);
+    p.numSourceSamples = n;
+    p.sampleRate = currentSample->sampleRate;
+    for (int i = 0; i < bins; ++i)
+    {
+        const int a = s0 + (int) ((juce::int64) i * (s1 - s0) / bins);
+        const int e = juce::jmax (a + 1, s0 + (int) ((juce::int64) (i + 1) * (s1 - s0) / bins));
+        float lo = 0.0f, hi = 0.0f;
+        for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        {
+            const float* d = b.getReadPointer (ch);
+            for (int k = a; k < juce::jmin (e, n); ++k)
+            {
+                lo = juce::jmin (lo, d[k]);
+                hi = juce::jmax (hi, d[k]);
+            }
+        }
+        p.mins[(size_t) i] = lo;
+        p.maxs[(size_t) i] = hi;
+    }
+    return p;
+}
+
 double ScrapeProcessor::getRegionSeconds() const
 {
     const double total = getSampleSeconds();

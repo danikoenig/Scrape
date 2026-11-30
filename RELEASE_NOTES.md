@@ -1,3 +1,9 @@
+## Scrape 1.6.0
+
+- Zoom in the waveform: Command + mouse wheel zooms at the mouse position (pinch on a trackpad works too). Down to a few milliseconds, so start / end and slice markers can be set precisely
+- While zoomed: normal wheel or sideways scroll moves the view, a small overview bar at the bottom shows where you are (drag it to scroll)
+- Double-click shows the whole sample again. Resetting the trim is Alt + double-click while zoomed
+
 ## Scrape 1.5.0
 
 - New action row under the waveform: PLAY, REVERSE and LOOP as three equally sized square buttons across the full width

@@ -91,6 +91,7 @@ public:
     static bool isSupportedFile (const juce::File& file);
     bool loadSample (const juce::File& file, bool resetTrim);
     WaveformPeaks getPeaks() const;
+    WaveformPeaks getPeaksRange (int s0, int s1, int bins) const;   // Min/Max fuer einen Ausschnitt (Zoom)
     juce::File getLoadedFile() const      { const juce::ScopedLock sl (peaksLock); return loadedFile; }
     void clearSample();
     void trimToRegion();          // schneidet das Sample dauerhaft auf Start/Length zu
