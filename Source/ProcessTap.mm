@@ -7,7 +7,6 @@
 #import <CoreAudio/CoreAudio.h>
 #import <CoreAudio/AudioHardwareTapping.h>
 #import <CoreAudio/CATapDescription.h>
-#import <AppKit/AppKit.h>
 #include <dlfcn.h>
 #include <unistd.h>
 #include <algorithm>
@@ -79,47 +78,6 @@ namespace
         return (__bridge_transfer NSString*) c;
     }
 
-    API_AVAILABLE (macos (14.2))
-    AudioObjectID translatePid (pid_t pid)
-    {
-        AudioObjectPropertyAddress a { kAudioHardwarePropertyTranslatePIDToProcessObject, kAudioObjectPropertyScopeGlobal, mainElement };
-        AudioObjectID o = kAudioObjectUnknown;
-        UInt32 s = sizeof (o);
-        if (AudioObjectGetPropertyData (kAudioObjectSystemObject, &a, sizeof (pid), &pid, &s, &o) != noErr)
-            return kAudioObjectUnknown;
-        return o;
-    }
-
-    // Alle Audio-Prozesse eines Programms (Hauptprozess und Helfer, z.B. Chrome-Audio-Dienst)
-    API_AVAILABLE (macos (14.2))
-    std::vector<AudioObjectID> findAppProcesses (const juce::String& bundleID)
-    {
-        std::vector<AudioObjectID> found;
-        if (bundleID.isEmpty())
-            return found;
-        NSString* nsb = [NSString stringWithUTF8String:bundleID.toRawUTF8()];
-        std::vector<pid_t> appPids;
-        for (NSRunningApplication* a in [NSRunningApplication runningApplicationsWithBundleIdentifier:nsb])
-            appPids.push_back (a.processIdentifier);
-
-        const pid_t me = getpid();
-        const auto resp = responsibleFn();
-        for (auto o : listProcessObjects())
-        {
-            const pid_t p = processPid (o);
-            if (p <= 0 || p == me)
-                continue;
-            NSString* b = processBundleID (o);
-            bool match = [b isEqualToString:nsb] || [b hasPrefix:[nsb stringByAppendingString:@"."]]
-                         || std::find (appPids.begin(), appPids.end(), p) != appPids.end();
-            if (! match && resp != nullptr)
-                match = std::find (appPids.begin(), appPids.end(), resp (p)) != appPids.end();
-            if (match)
-                found.push_back (o);
-        }
-        return found;
-    }
-
     // WebKit-Prozesse (WebContent, GPU), die zu diesem Prozess gehoeren.
     // strict = nach Verantwortlichkeit zugeordnet, sonst alle WebKit-Prozesse, die gerade Ton ausgeben.
     API_AVAILABLE (macos (14.2))
@@ -169,8 +127,6 @@ struct ProcessTap::Impl : private juce::Timer
     AudioObjectID aggID = kAudioObjectUnknown;
     AudioDeviceIOProcID ioProcID = nullptr;
     std::vector<AudioObjectID> tapped;
-    ProcessTap::Target target = ProcessTap::Target::browser;
-    juce::String appBundle, appName;
     AudioStreamBasicDescription fmt {};
     bool running = false;
 
@@ -191,9 +147,7 @@ struct ProcessTap::Impl : private juce::Timer
         scratchL.assign (16384, 0.0f);
         scratchR.assign (16384, 0.0f);
         running = true;
-        status = target == ProcessTap::Target::browser ? "Waiting for page audio. Start playback in the browser."
-               : target == ProcessTap::Target::system ? "Starting system audio capture"
-               : "Waiting for " + appName + " audio. Start playback in the app.";
+        status = "Waiting for page audio. Start playback in the browser.";
         startTimer (400);
         refresh();
     }
@@ -214,23 +168,12 @@ struct ProcessTap::Impl : private juce::Timer
             return;
         if (@available (macOS 14.2, *))
         {
-            if (target == ProcessTap::Target::system)
-            {
-                if (tapID != kAudioObjectUnknown)
-                    return;
-                juce::String err;
-                status = buildTap ({}, err, true) ? juce::String ("Tapping system audio (all apps except this host)")
-                                                  : "Tap failed: " + err;
-                return;
-            }
-
             bool strict = false;
-            const auto procs = target == ProcessTap::Target::app ? findAppProcesses (appBundle) : findWebKitProcesses (strict);
+            const auto procs = findWebKitProcesses (strict);
             if (procs.empty())
             {
                 if (tapID == kAudioObjectUnknown)
-                    status = target == ProcessTap::Target::app ? "Waiting for " + appName + " audio. Start playback in the app."
-                                                               : juce::String ("Waiting for page audio. Start playback in the browser.");
+                    status = "Waiting for page audio. Start playback in the browser.";
                 return;
             }
 
@@ -242,9 +185,8 @@ struct ProcessTap::Impl : private juce::Timer
                 return;
 
             juce::String err;
-            if (buildTap (procs, err, false))
-                status = (target == ProcessTap::Target::app ? "Tapping " + appName
-                                                            : juce::String (strict ? "Tapping page audio" : "Tapping WebKit audio (all apps)"))
+            if (buildTap (procs, err))
+                status = juce::String (strict ? "Tapping page audio" : "Tapping WebKit audio (all apps)")
                          + " (" + juce::String ((int) procs.size()) + " process" + (procs.size() == 1 ? "" : "es") + ")";
             else
                 status = "Tap failed: " + err;
@@ -254,7 +196,7 @@ struct ProcessTap::Impl : private juce::Timer
     }
 
     API_AVAILABLE (macos (14.2))
-    bool buildTap (const std::vector<AudioObjectID>& procs, juce::String& err, bool global)
+    bool buildTap (const std::vector<AudioObjectID>& procs, juce::String& err)
     {
         layoutBuffers = 0;
         layoutChannels = 0;
@@ -269,18 +211,7 @@ struct ProcessTap::Impl : private juce::Timer
         for (auto o : procs)
             [list addObject:@ (o)];
 
-        CATapDescription* desc = nil;
-        if (global)
-        {
-            // Ganzer Systemton, ausser dem Prozess dieser Host-App (sonst hoert man die DAW mit)
-            const AudioObjectID mine = translatePid (getpid());
-            NSMutableArray<NSNumber*>* excl = [NSMutableArray array];
-            if (mine != kAudioObjectUnknown)
-                [excl addObject:@ (mine)];
-            desc = [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excl];
-        }
-        else
-            desc = [[CATapDescription alloc] initStereoMixdownOfProcesses:list];
+        CATapDescription* desc = [[CATapDescription alloc] initStereoMixdownOfProcesses:list];
         NSUUID* tapUUID = [NSUUID UUID];
         desc.UUID = tapUUID;
         desc.privateTap = YES;
@@ -543,39 +474,6 @@ void ProcessTap::start (Callback cb)
         return;
     }
     impl->startAll (std::move (cb));
-}
-
-void ProcessTap::setTarget (Target t, const juce::String& appBundleID, const juce::String& appName)
-{
-    impl->target = t;
-    impl->appBundle = appBundleID;
-    impl->appName = appName.isNotEmpty() ? appName : appBundleID;
-}
-
-std::vector<ProcessTap::App> ProcessTap::listApps()
-{
-    std::vector<App> out;
-    const pid_t me = getpid();
-    for (NSRunningApplication* a in [[NSWorkspace sharedWorkspace] runningApplications])
-    {
-        if (a.activationPolicy != NSApplicationActivationPolicyRegular || a.bundleIdentifier == nil || a.processIdentifier == me)
-            continue;
-        App app;
-        app.bundleID = juce::String::fromUTF8 ([a.bundleIdentifier UTF8String]);
-        app.name = a.localizedName != nil ? juce::String::fromUTF8 ([a.localizedName UTF8String]) : app.bundleID;
-        if (app.bundleID == "com.apple.finder")
-            continue;
-        if (@available (macOS 14.2, *))
-            for (auto o : findAppProcesses (app.bundleID))
-                app.playing = app.playing || processIsRunningOutput (o);
-        out.push_back (app);
-    }
-    std::stable_sort (out.begin(), out.end(), [] (const App& x, const App& y)
-    {
-        if (x.playing != y.playing) return x.playing;
-        return x.name.compareIgnoreCase (y.name) < 0;
-    });
-    return out;
 }
 
 void ProcessTap::stop()

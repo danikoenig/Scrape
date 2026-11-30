@@ -169,9 +169,8 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     addAndMakeVisible (statusLabel);
     addAndMakeVisible (levelBar);
 
-    sourceButton.setTooltip ("Where the sound comes from. BROWSER: the built-in browser. SYSTEM: everything your Mac plays. "
-                             "An app name (Chrome, Spotify ...): only that app. IN: any audio input, e.g. a loopback channel pair. "
-                             "macOS asks once for permission to record audio.");
+    sourceButton.setTooltip ("Where the sound comes from. BROWSER: the sound of the built-in browser (macOS asks once for audio capture). "
+                             "IN: any audio input, e.g. a loopback channel pair, if BROWSER does not work for you.");
     sourceButton.onClick = [this] { if (! processor.isRecording()) showSourceMenu(); };
     addAndMakeVisible (sourceButton);
 
@@ -232,6 +231,16 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
                             "(like Ableton Simpler). The sensitivity is below the waveform.");
     sliceButton.onClick = [this] { processor.setSliceOn (! processor.isSliceOn()); };
     addAndMakeVisible (sliceButton);
+
+    browserButton.getProperties().set ("fill", accent2.toString());
+    browserButton.setTooltip ("Show or hide the built-in browser. Hidden: the page is paused and the plugin uses the full width. "
+                              "Record other apps (Spotify, Safari ...) through an audio input, e.g. a loopback.");
+    browserButton.onClick = [this]
+    {
+        processor.browserCollapsed = ! processor.browserCollapsed;
+        applyBrowserState();
+    };
+    addAndMakeVisible (browserButton);
     addAndMakeVisible (sliceBar);
 
     reverseButton.getProperties().set ("style", "block");
@@ -280,11 +289,12 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     waveform.setPeaks (processor.getPeaks());
 
     const bool tapOk = ProcessTap::isSupported();
-    if (! tapOk && processor.getCaptureSource() == CaptureSource::tap)
+    if (! tapOk)
         processor.setCaptureSource (CaptureSource::page);
     updateSourceLabel();
 
     setWantsKeyboardFocus (true);
+    applyBrowserState();
     setResizable (true, true);
     setResizeLimits (minW, minH, 2600, 1500);
     setSize (juce::jlimit (minW, 2600, processor.editorWidth), juce::jlimit (minH, 1500, processor.editorHeight));
@@ -318,28 +328,6 @@ void ScrapeEditor::paint (juce::Graphics& g)
             g.fillRoundedRectangle (x0 + (float) i * 6.5f, y0 - hs[i] * 0.5f, 4.0f, hs[i], 2.0f);
         }
     }
-    if (! browser.isVisible() && ! browserArea.isEmpty())
-    {
-        const bool sys = processor.getCaptureSource() == CaptureSource::system;
-        auto b = browserArea.toFloat();
-        g.setColour (inset);
-        g.fillRoundedRectangle (b, 8.0f);
-        g.setColour (cardBorder);
-        g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
-        g.setColour (text);
-        g.setFont (juce::FontOptions (26.0f, juce::Font::bold));
-        g.drawFittedText (sys ? "SYSTEM AUDIO" : processor.getTapAppName().toUpperCase(),
-                          browserArea.withSizeKeepingCentre (browserArea.getWidth() - 60, 40).translated (0, -50), juce::Justification::centred, 1, 0.6f);
-        g.setColour (textDim);
-        g.setFont (juce::FontOptions (14.0f));
-        g.drawFittedText (sys ? "Everything your Mac plays is recorded, except this host.\nStart playback anywhere (Spotify, Chrome, Music ...), then press REC."
-                              : "The sound of this app is recorded.\nStart playback in " + processor.getTapAppName() + ", then press REC.",
-                          browserArea.withSizeKeepingCentre (browserArea.getWidth() - 80, 80).translated (0, 10), juce::Justification::centred, 3, 1.0f);
-        g.setFont (juce::FontOptions (11.0f));
-        g.drawFittedText ("Pick BROWSER in the source menu to use the built-in browser again.",
-                          browserArea.withSizeKeepingCentre (browserArea.getWidth() - 80, 30).translated (0, browserArea.getHeight() / 2 - 40), juce::Justification::centred, 2, 1.0f);
-    }
-
     g.setColour (text);
     g.setFont (juce::FontOptions (32.0f, juce::Font::bold));
     const juce::FontOptions titleFont (32.0f, juce::Font::bold);
@@ -386,15 +374,27 @@ void ScrapeEditor::resized()
     header.removeFromRight (10);
     sliceButton.setBounds (header.removeFromRight (86).reduced (0, 7));
     header.removeFromRight (10);
+    browserButton.setBounds (header.removeFromRight (96).reduced (0, 7));
+    header.removeFromRight (10);
     rootPill.setBounds (header.removeFromRight (200).reduced (0, 6));
     r.removeFromTop (10);
 
     // Rechte Spalte: waechst mit dem Fenster, die Wellenform nimmt die Mehrhoehe
-    const int rightW = juce::jlimit (440, 680, 458 + (getWidth() - 1280) / 3);
-    auto right = r.removeFromRight (rightW);
-    r.removeFromRight (margin - 2);
-    browser.setBounds (r);
-    browserArea = r;
+    juce::Rectangle<int> right;
+    if (processor.browserCollapsed)
+    {
+        // Browser zu: die rechte Spalte bekommt die Breite (bis 980 px), mittig
+        const int w = juce::jmin (r.getWidth(), 980);
+        right = r.withSizeKeepingCentre (w, r.getHeight());
+        r = {};
+    }
+    else
+    {
+        const int rightW = juce::jlimit (440, 680, 458 + (getWidth() - 1280) / 3);
+        right = r.removeFromRight (rightW);
+        r.removeFromRight (margin - 2);
+        browser.setBounds (r);
+    }
 
     mRec.bounds = right.removeFromTop (96);
     {
@@ -668,6 +668,17 @@ namespace
 
 }
 
+void ScrapeEditor::applyBrowserState()
+{
+    const bool collapsed = processor.browserCollapsed;
+    if (collapsed && browser.isVisible())
+        browser.pauseMedia();
+    browser.setVisible (! collapsed);
+    browserButton.setToggleState (! collapsed, juce::dontSendNotification);
+    resized();
+    repaint();
+}
+
 void ScrapeEditor::showRootPicker()
 {
     juce::CallOutBox::launchAsynchronously (std::make_unique<RootPicker> (processor), rootPill.getBounds(), this);
@@ -680,8 +691,6 @@ void ScrapeEditor::updateSourceLabel()
     switch (processor.getCaptureSource())
     {
         case CaptureSource::page:  t = "BROWSER"; break;
-        case CaptureSource::system: t = "SYSTEM"; break;
-        case CaptureSource::app:    t = processor.getTapAppName().toUpperCase().substring (0, 11); break;
         case CaptureSource::input:
         {
             const int c = processor.getInputChannel() + 1;
@@ -691,17 +700,6 @@ void ScrapeEditor::updateSourceLabel()
         default: break;
     }
     sourceButton.setButtonText (t + "  v");
-
-    // SYSTEM / APP: der Browser wird nicht gebraucht, an seiner Stelle steht eine Info
-    const auto s = processor.getCaptureSource();
-    const bool fromMac = s == CaptureSource::system || s == CaptureSource::app;
-    if (browser.isVisible() == fromMac)
-    {
-        browser.setVisible (! fromMac);
-        if (fromMac)
-            browser.pauseMedia();
-        repaint();
-    }
 }
 
 void ScrapeEditor::showSourceMenu()
@@ -710,27 +708,10 @@ void ScrapeEditor::showSourceMenu()
     juce::PopupMenu m;
     // Browserton: TAP (macOS 14.2+) oder, auf aelteren Systemen, die Aufnahme innerhalb der Seite
     m.addSectionHeader ("FROM THE BROWSER");
-    m.addItem (1, "Browser sound (direct)", true, cur == CaptureSource::tap || cur == CaptureSource::page);
-    m.addSeparator();
-    m.addSectionHeader ("FROM YOUR MAC (NO ROUTING NEEDED)");
-    const bool tapOk = ProcessTap::isSupported();
-    m.addItem (2, "System audio (all apps)", tapOk, cur == CaptureSource::system);
-    auto apps = std::make_shared<std::vector<ProcessTap::App>> (ProcessTap::listApps());
-    {
-        juce::PopupMenu appMenu;
-        if (apps->empty())
-            appMenu.addItem (-1, "No running apps found", false, false);
-        for (size_t i = 0; i < apps->size(); ++i)
-        {
-            const auto& a = (*apps)[i];
-            appMenu.addItem (500 + (int) i, a.name + (a.playing ? "   (playing)" : ""), true,
-                             cur == CaptureSource::app && processor.getTapAppBundle() == a.bundleID);
-        }
-        m.addSubMenu ("One app (Chrome, Spotify, Music ...)", appMenu, tapOk, nullptr, cur == CaptureSource::app);
-    }
+    m.addItem (1, "Browser sound (direct)", true, cur != CaptureSource::input);
     m.addSeparator();
     m.addSectionHeader ("FROM AN AUDIO INPUT (LOOPBACK, LINE-IN, INTERFACE)");
-    m.addItem (-2, "Route the browser sound to this input first", false, false);
+    m.addItem (-2, "Route the sound to this input first (loopback)", false, false);
 
     struct Pick { juce::String device; int first, count; };
     auto picks = std::make_shared<std::vector<Pick>>();
@@ -768,13 +749,10 @@ void ScrapeEditor::showSourceMenu()
     }
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&sourceButton),
-                     [safe = juce::Component::SafePointer<ScrapeEditor> (this), picks, apps] (int res)
+                     [safe = juce::Component::SafePointer<ScrapeEditor> (this), picks] (int res)
                      {
                          if (safe == nullptr || res <= 0) return;
                          if (res == 1)      safe->processor.setCaptureSource (ProcessTap::isSupported() ? CaptureSource::tap : CaptureSource::page);
-                         else if (res == 2) safe->processor.setCaptureSource (CaptureSource::system);
-                         else if (res >= 500 && res < 1000 && (size_t) (res - 500) < apps->size())
-                             safe->processor.setTapApp ((*apps)[(size_t) (res - 500)].bundleID, (*apps)[(size_t) (res - 500)].name);
                          else if (res >= 1000 && (size_t) (res - 1000) < picks->size())
                          {
                              const auto& p = (*picks)[(size_t) (res - 1000)];

@@ -46,7 +46,7 @@ inline constexpr int   rootAuto = -1;                // automatisch erkennen
 inline constexpr int   rootNone = -2;                // aus: C3 = Originalhoehe
 inline constexpr int   rootC3   = 60;
 
-enum class CaptureSource { tap = 0, page = 1, input = 2, system = 3, app = 4 };
+enum class CaptureSource { tap = 0, page = 1, input = 2 };
 
 struct SampleData
 {
@@ -116,10 +116,6 @@ public:
     ProcessTap& getTap()                  { return tap; }
     CaptureSource getCaptureSource() const { return (CaptureSource) captureSource.load(); }
     void setCaptureSource (CaptureSource s);
-    void setTapApp (const juce::String& bundleID, const juce::String& name);   // schaltet auf APP
-    juce::String getTapAppBundle() const  { return tapAppBundle; }
-    juce::String getTapAppName() const    { return tapAppName; }
-    bool usesTap() const                  { const auto s = getCaptureSource(); return s == CaptureSource::tap || s == CaptureSource::system || s == CaptureSource::app; }
     void setInputChoice (const juce::String& device, int firstChannel, int numChannels);   // schaltet auf INPUT
     juce::String getInputDevice() const   { return inputDevice; }
     int  getInputChannel() const          { return inputChannel; }
@@ -167,6 +163,7 @@ public:
     void  updateSlices (bool force = false);
 
     int editorWidth = 1280, editorHeight = 720;
+    bool browserCollapsed = false;
 
     //==========================================================================
     // Fuer den Editor
@@ -280,7 +277,6 @@ private:
     juce::String inputDevice;
     int inputChannel = 0, inputCount = 2;
     std::atomic<int> captureSource { (int) CaptureSource::tap };
-    juce::String tapAppBundle, tapAppName;
     bool capturing = false;
     juce::String pageStatus, resultStatus;
 

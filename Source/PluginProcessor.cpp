@@ -660,14 +660,6 @@ void ScrapeProcessor::setCaptureSource (CaptureSource s)
     sendChangeMessage();
 }
 
-void ScrapeProcessor::setTapApp (const juce::String& bundleID, const juce::String& name)
-{
-    tapAppBundle = bundleID;
-    tapAppName = name;
-    captureSource = (int) CaptureSource::app;
-    sendChangeMessage();
-}
-
 void ScrapeProcessor::setInputChoice (const juce::String& device, int firstChannel, int numChannels)
 {
     inputDevice = device;
@@ -699,12 +691,8 @@ void ScrapeProcessor::startRecording()
             return;
         }
     }
-    else if (usesTap())
+    else if (getCaptureSource() == CaptureSource::tap)
     {
-        const auto src = getCaptureSource();
-        tap.setTarget (src == CaptureSource::system ? ProcessTap::Target::system
-                       : src == CaptureSource::app ? ProcessTap::Target::app : ProcessTap::Target::browser,
-                       tapAppBundle, tapAppName);
         tap.start ([this] (const float* l, const float* r, int n, double sr) { recorder.push (l, r, n, sr); });
     }
     else if (onArmPage)
@@ -777,13 +765,11 @@ juce::String ScrapeProcessor::getStatusText() const
     if (capturing)
     {
         juce::String s = getCaptureSource() == CaptureSource::input ? input.getStatus()
-                       : usesTap() ? tap.getStatus()
+                       : getCaptureSource() == CaptureSource::tap ? tap.getStatus()
                        : (pageStatus.isNotEmpty() ? pageStatus : juce::String ("Capturing page audio"));
         if (recorder.getSeconds() > 2.0 && ! recorder.gotAnyAudio())
             s += getCaptureSource() == CaptureSource::input ? ". No signal yet: is the page playing and routed to this input?"
-               : (getCaptureSource() == CaptureSource::system || getCaptureSource() == CaptureSource::app)
-                   ? ". No sound yet. Is the app playing? macOS may ask once for permission to record system audio (System Settings > Privacy & Security)."
-                   : ". No browser sound yet. Is the page playing? If it stays silent, pick an audio input in the source menu "
+                                                            : ". No browser sound yet. Is the page playing? If it stays silent, pick an audio input in the source menu "
                                                               "(a loopback, or the line-in the browser sound is routed to).";
         else if (recorder.getSeconds() > 2.0 && recorder.getSilentSeconds() > 3.0)
             s += ". Silence for " + juce::String ((int) recorder.getSilentSeconds()) + " s";
@@ -1206,8 +1192,6 @@ void ScrapeProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("lastUrl", lastUrl, nullptr);
     state.setProperty ("captureSource", captureSource.load(), nullptr);
     state.setProperty ("inputDevice", inputDevice, nullptr);
-    state.setProperty ("tapAppBundle", tapAppBundle, nullptr);
-    state.setProperty ("tapAppName", tapAppName, nullptr);
     state.setProperty ("inputChannel", inputChannel, nullptr);
     state.setProperty ("inputCount", inputCount, nullptr);
     state.setProperty ("exportNormalize", exportNormalize, nullptr);
@@ -1218,6 +1202,7 @@ void ScrapeProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("sliceFirstKey", sliceFirstKey.load(), nullptr);
     state.setProperty ("editorWidth", editorWidth, nullptr);
     state.setProperty ("editorHeight", editorHeight, nullptr);
+    state.setProperty ("browserCollapsed", browserCollapsed, nullptr);
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -1238,12 +1223,6 @@ void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (captureSource.load() == (int) CaptureSource::page && ProcessTap::isSupported())
             captureSource = (int) CaptureSource::tap;
         inputDevice = state.getProperty ("inputDevice").toString();
-        tapAppBundle = state.getProperty ("tapAppBundle").toString();
-        tapAppName = state.getProperty ("tapAppName").toString();
-        if (captureSource.load() == (int) CaptureSource::app && tapAppBundle.isEmpty())
-            captureSource = (int) CaptureSource::tap;
-        if ((captureSource.load() == (int) CaptureSource::system || captureSource.load() == (int) CaptureSource::app) && ! ProcessTap::isSupported())
-            captureSource = (int) CaptureSource::page;
         inputChannel = (int) state.getProperty ("inputChannel", 0);
         inputCount = (int) state.getProperty ("inputCount", 2);
         if (captureSource.load() == (int) CaptureSource::input && inputDevice.isEmpty())
@@ -1255,6 +1234,7 @@ void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
         sliceFirstKey = (int) state.getProperty ("sliceFirstKey", 36);
         editorWidth = juce::jlimit (1100, 2600, (int) state.getProperty ("editorWidth", 1280));
         editorHeight = juce::jlimit (700, 1500, (int) state.getProperty ("editorHeight", 720));
+        browserCollapsed = (bool) state.getProperty ("browserCollapsed", false);
         apvts.replaceState (state);
         sliceOn = (bool) state.getProperty ("sliceOn", false);
 

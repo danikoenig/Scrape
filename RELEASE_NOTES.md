@@ -1,9 +1,8 @@
-## Scrape 1.8.0
+## Scrape 1.9.0
 
-- Record without the built-in browser: the source menu has a new section "From your Mac" with "System audio (all apps)" and "One app" (Chrome, Spotify, Music ... apps that are playing are listed first). No loopback or routing needed, and no login inside the plugin
-- With SYSTEM or an app selected, the browser area shows a short info instead; pick BROWSER to get the browser back (the page is paused when you leave it)
-- System audio leaves out the host (your DAW), so its own sound is not recorded
-- macOS 14.2+ and the audio capture permission are needed, same as for the browser sound. The status line shows what is being tapped
+- New BROWSER button in the header: hides the built-in browser (the page is paused) and gives the plugin the full width, so the waveform gets much wider. Click again to bring the browser back. The state is saved with the project
+- To record other apps (Spotify, Safari, Chrome ...), pick an audio input in the source menu, e.g. a loopback channel pair
+- The "System audio" and "One app" entries of 1.8.0 are removed again: they did not deliver sound on all Macs, and the audio input route is more reliable
 
 ## Scrape 1.7.0
 

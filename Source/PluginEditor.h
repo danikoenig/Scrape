@@ -198,7 +198,6 @@ private:
     juce::TextButton sourceButton;         // Menue: TAP, PAGE oder Input-Kanalpaar
     void showSourceMenu();
     void updateSourceLabel();
-    juce::Rectangle<int> browserArea;      // Platz des Browsers; bei SYSTEM / APP zeigt er stattdessen eine Info
     juce::TextButton playButton { "PLAY" };
     juce::ToggleButton normalizeButton { "NORMALIZE" };
     DragPill dragPill;
@@ -209,6 +208,8 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chromaticAtt, polyAtt, reverseAtt, loopAtt;
     RootPill rootPill;
     juce::TextButton sliceButton { "SLICE" };
+    juce::TextButton browserButton { "BROWSER" };   // Browser auf- / zuklappen
+    void applyBrowserState();
     SliceBar sliceBar;
 
     Knob kStart, kLength, kTranspose, kVelocity, kGain;
