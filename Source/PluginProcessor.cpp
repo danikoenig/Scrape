@@ -223,6 +223,38 @@ bool ScrapeProcessor::loadSample (const juce::File& file, bool resetTrim)
     return true;
 }
 
+void ScrapeProcessor::clearSample()
+{
+    if (capturing)
+        return;
+
+    std::unique_ptr<SampleData> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (sampleLock);
+        old = std::move (currentSample);
+        for (auto& v : voices)
+            v.active = false;
+    }
+    old.reset();
+
+    loadedNumSamples = 0;
+    {
+        const juce::ScopedLock sl (peaksLock);
+        peaks = {};
+        loadedFile = juce::File();
+        detected = {};
+    }
+    for (auto* id : { ParamIDs::start, ParamIDs::length })
+        if (auto* prm = apvts.getParameter (id))
+            prm->setValueNotifyingHost (prm->getDefaultValue());
+
+    rootFromName = false;
+    rootOverride = rootAuto;
+    resultStatus = {};
+    updateEffectiveRoot();
+    sendChangeMessage();
+}
+
 WaveformPeaks ScrapeProcessor::getPeaks() const
 {
     const juce::ScopedLock sl (peaksLock);
