@@ -1,0 +1,811 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <cmath>
+
+namespace
+{
+    constexpr int   numPeakBins  = 2048;
+    constexpr float chokeFadeMs  = 4.0f;
+    constexpr float envFloor     = 0.001f;   // -60 dB
+    constexpr double maxLoadSeconds = 120.0;
+    constexpr double detectSeconds  = 8.0;   // Tonerkennung schaut nur auf die ersten Sekunden des Ausschnitts
+
+    inline float hermite (float xm1, float x0, float x1, float x2, float t)
+    {
+        const float c0 = x0;
+        const float c1 = 0.5f * (x1 - xm1);
+        const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+        const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+        return ((c3 * t + c2) * t + c1) * t + c0;
+    }
+
+    inline float decayCoeff (double timeMs, double sampleRate)
+    {
+        const double n = juce::jmax (1.0, timeMs * 0.001 * sampleRate);
+        return (float) std::exp (std::log ((double) envFloor) / n);
+    }
+}
+
+ScrapeProcessor::ScrapeProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PARAMS", createLayout())
+{
+    formatManager.registerBasicFormats();
+
+    const char* ids[] = { ParamIDs::start, ParamIDs::length, ParamIDs::transpose, ParamIDs::pitchAmt,
+                          ParamIDs::pitchDecay, ParamIDs::attack, ParamIDs::hold, ParamIDs::decay,
+                          ParamIDs::release, ParamIDs::tone, ParamIDs::lowCut, ParamIDs::highCut,
+                          ParamIDs::velocity, ParamIDs::gain, ParamIDs::chromatic, ParamIDs::poly };
+    for (int i = 0; i < 16; ++i)
+    {
+        p[i] = apvts.getRawParameterValue (ids[i]);
+        jassert (p[i] != nullptr);
+    }
+
+    recorder.onLimitReached = [this] { stopRecording(); };
+}
+
+ScrapeProcessor::~ScrapeProcessor()
+{
+    tap.stop();
+    recorder.cancel();
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout ScrapeProcessor::createLayout()
+{
+    using namespace juce;
+    AudioProcessorValueTreeState::ParameterLayout layout;
+
+    auto pct = [] (float v, int) { return String (v * 100.0f, 1) + " %"; };
+    auto ms  = [] (float v, int) { return v >= 1000.0f ? String (v / 1000.0f, 2) + " s" : (v < 10.0f ? String (v, 1) : String (roundToInt (v))) + " ms"; };
+    auto st  = [] (float v, int) { return (v > 0.0f ? "+" : "") + String (v, 1) + " st"; };
+    auto db  = [] (float v, int) { return String (v, 1) + " dB"; };
+
+    auto addFloat = [&] (const char* id, const char* name, NormalisableRange<float> r, float def,
+                         std::function<String (float, int)> fn)
+    {
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def,
+                        AudioParameterFloatAttributes().withStringFromValueFunction (std::move (fn))));
+    };
+
+    addFloat (ParamIDs::start,      "Start",       { 0.0f, 1.0f }, 0.0f, pct);
+    addFloat (ParamIDs::length,     "Length",      { 0.001f, 1.0f }, 1.0f, pct);
+    addFloat (ParamIDs::transpose,  "Transpose",   { -48.0f, 48.0f, 0.01f }, 0.0f, st);
+
+    addFloat (ParamIDs::pitchAmt,   "Pitch Amount", { -48.0f, 48.0f, 0.01f }, 0.0f, st);
+    addFloat (ParamIDs::pitchDecay, "Pitch Decay",  { 1.0f, 2000.0f, 0.0f, 0.3f }, 60.0f, ms);
+
+    addFloat (ParamIDs::attack,     "Attack",      { 0.0f, 2000.0f, 0.0f, 0.35f }, 0.0f, ms);
+    addFloat (ParamIDs::hold,       "Hold",        { 0.0f, 10000.0f, 0.0f, 0.35f }, 0.0f, ms);
+    addFloat (ParamIDs::decay,      "Decay",       { 5.0f, decayOffValue, 0.0f, 0.3f }, decayOffValue,
+              [] (float v, int) { return v >= decayOffValue - 0.5f ? String ("Off") : (v >= 1000.0f ? String (v / 1000.0f, 2) + " s" : String (roundToInt (v)) + " ms"); });
+    addFloat (ParamIDs::release,    "Release",     { 5.0f, releaseOffValue, 0.0f, 0.35f }, releaseOffValue,
+              [] (float v, int) { return v >= releaseOffValue - 0.5f ? String ("Off") : (v >= 1000.0f ? String (v / 1000.0f, 2) + " s" : String (roundToInt (v)) + " ms"); });
+
+    addFloat (ParamIDs::tone, "Tone", { -1.0f, 1.0f }, 0.0f,
+              [] (float v, int) { return std::abs (v) < 0.005f ? String ("0") : (v > 0 ? "+" : "") + String (roundToInt (v * 100.0f)); });
+    auto hz = [] (float v, int) { return v >= 1000.0f ? String (v / 1000.0f, 1) + " kHz" : String (roundToInt (v)) + " Hz"; };
+    addFloat (ParamIDs::lowCut,  "Low Cut",  { 20.0f, 20000.0f, 0.0f, 0.25f }, 20.0f,
+              [hz] (float v, int i) { return v <= 20.5f ? String ("Off") : hz (v, i); });
+    addFloat (ParamIDs::highCut, "High Cut", { 20.0f, 20000.0f, 0.0f, 0.25f }, 20000.0f,
+              [hz] (float v, int i) { return v >= 19999.0f ? String ("Off") : hz (v, i); });
+
+    addFloat (ParamIDs::velocity,   "Velocity",    { 0.0f, 1.0f }, 0.5f, pct);
+    addFloat (ParamIDs::gain,       "Gain",        { -36.0f, 12.0f, 0.1f }, 0.0f, db);
+
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::chromatic, 1 }, "Chromatic", true));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::poly, 1 }, "Poly", true));
+
+    return layout;
+}
+
+bool ScrapeProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto& out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+}
+
+void ScrapeProcessor::prepareToPlay (double sampleRate, int)
+{
+    currentSampleRate = sampleRate;
+    gainSmoothed.reset (sampleRate, 0.02);
+    gainSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (param (pGain)));
+    for (auto& v : voices)
+        v.active = false;
+}
+
+//==============================================================================
+// Sample laden
+bool ScrapeProcessor::isSupportedFile (const juce::File& file)
+{
+    return file.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg;m4a;caf");
+}
+
+juce::File ScrapeProcessor::getRecordingsFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Scrape");
+}
+
+bool ScrapeProcessor::loadSample (const juce::File& file, bool resetTrim)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0)
+        return false;
+
+    const auto maxLen = (juce::int64) (reader->sampleRate * maxLoadSeconds);
+    const int numSamples = (int) juce::jmin (reader->lengthInSamples, maxLen);
+    const int numChannels = (int) juce::jlimit (1u, 2u, reader->numChannels);
+
+    auto data = std::make_unique<SampleData>();
+    data->buffer.setSize (numChannels, numSamples);
+    reader->read (&data->buffer, 0, numSamples, 0, true, numChannels > 1);
+    data->sampleRate = reader->sampleRate;
+    data->name = file.getFileNameWithoutExtension();
+
+    WaveformPeaks newPeaks;
+    newPeaks.mins.resize (numPeakBins);
+    newPeaks.maxs.resize (numPeakBins);
+    newPeaks.numSourceSamples = numSamples;
+    newPeaks.sampleRate = reader->sampleRate;
+    newPeaks.name = data->name;
+
+    for (int b = 0; b < numPeakBins; ++b)
+    {
+        const int s0 = (int) ((juce::int64) b * numSamples / numPeakBins);
+        const int s1 = juce::jmin (numSamples, juce::jmax (s0 + 1, (int) ((juce::int64) (b + 1) * numSamples / numPeakBins)));
+        float mn = 0.0f, mx = 0.0f;
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            auto r = data->buffer.findMinMax (ch, s0, s1 - s0);
+            mn = juce::jmin (mn, r.getStart());
+            mx = juce::jmax (mx, r.getEnd());
+        }
+        newPeaks.mins[(size_t) b] = mn;
+        newPeaks.maxs[(size_t) b] = mx;
+    }
+
+    if (resetTrim)
+    {
+        for (auto* id : { ParamIDs::start, ParamIDs::length })
+            if (auto* prm = apvts.getParameter (id))
+                prm->setValueNotifyingHost (prm->getDefaultValue());
+    }
+
+    // Grundton: Tonart im Dateinamen hat Vorrang (nur bei geladenen Dateien), sonst Tonerkennung auf dem Ausschnitt
+    PitchResult det;
+    bool fromName = false;
+    if (const int nameRoot = rootFromFileName (data->name); nameRoot >= 0)
+    {
+        det.tonal = true;
+        det.midi = (float) nameRoot;
+        det.confidence = 1.0f;
+        fromName = true;
+    }
+    else
+    {
+        const double sr = data->sampleRate;
+        const int n = data->buffer.getNumSamples();
+        const double s = (double) param (pStart) * n;
+        const int i0 = juce::jlimit (0, n - 1, (int) s);
+        const int i1 = juce::jlimit (i0 + 1, n, (int) (s + (double) param (pLength) * (n - s)));
+        const int len = juce::jmin (i1 - i0, (int) (sr * detectSeconds));
+        juce::AudioBuffer<float> region (data->buffer.getNumChannels(), len);
+        for (int ch = 0; ch < region.getNumChannels(); ++ch)
+            region.copyFrom (ch, 0, data->buffer, ch, i0, len);
+        det = PitchDetector::detect (region, sr);
+    }
+
+    std::unique_ptr<SampleData> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (sampleLock);
+        old = std::move (currentSample);
+        currentSample = std::move (data);
+        for (auto& v : voices)
+            v.active = false;
+    }
+    old.reset();
+
+    loadedNumSamples = numSamples;
+    loadedSampleRate = reader->sampleRate;
+
+    {
+        const juce::ScopedLock sl (peaksLock);
+        peaks = std::move (newPeaks);
+        loadedFile = file;
+        detected = det;
+    }
+    rootFromName = fromName;
+    rootOverride = rootAuto;
+    updateEffectiveRoot();
+
+    sendChangeMessage();
+    return true;
+}
+
+WaveformPeaks ScrapeProcessor::getPeaks() const
+{
+    const juce::ScopedLock sl (peaksLock);
+    return peaks;
+}
+
+double ScrapeProcessor::getRegionSeconds() const
+{
+    const double total = getSampleSeconds();
+    const double s = param (pStart);
+    return (total - s * total) * (double) param (pLength);
+}
+
+void ScrapeProcessor::redetectRoot()
+{
+    juce::AudioBuffer<float> region;
+    double sr = 44100.0;
+    {
+        const juce::SpinLock::ScopedLockType sl (sampleLock);
+        if (currentSample == nullptr)
+            return;
+        const auto& b = currentSample->buffer;
+        sr = currentSample->sampleRate;
+        const int n = b.getNumSamples();
+        const double s = (double) param (pStart) * n;
+        const int i0 = juce::jlimit (0, n - 1, (int) s);
+        const int i1 = juce::jlimit (i0 + 1, n, (int) (s + (double) param (pLength) * (n - s)));
+        const int len = juce::jmin (i1 - i0, (int) (sr * detectSeconds));
+        region.setSize (b.getNumChannels(), len);
+        for (int ch = 0; ch < region.getNumChannels(); ++ch)
+            region.copyFrom (ch, 0, b, ch, i0, len);
+    }
+
+    const auto det = PitchDetector::detect (region, sr);
+    {
+        const juce::ScopedLock sl (peaksLock);
+        detected = det;
+    }
+    rootFromName = false;
+    updateEffectiveRoot();
+    sendChangeMessage();
+}
+
+//==============================================================================
+// Root-Note
+int ScrapeProcessor::rootFromFileName (const juce::String& name)
+{
+    // Tokens wie "Dm", "G", "C#m", "Ebmaj", "F#min" (nicht das erste Wort, das ist meist der Pack-Name)
+    auto tokens = juce::StringArray::fromTokens (name, "_- .()[]", "");
+    tokens.removeEmptyStrings();
+    for (int i = tokens.size() - 1; i >= 1; --i)
+    {
+        const auto t = tokens[i];
+        if (t.length() >= 2 && t.length() <= 4 && t.containsAnyOf ("0123456789"))
+            if (const int withOct = PitchDetector::parseNoteName (t); withOct >= 0)   // z. B. "C3", "F#2"
+                return withOct;
+        const auto letter = juce::CharacterFunctions::toUpperCase (t[0]);
+        if (letter < 'A' || letter > 'G')
+            continue;
+        auto rest = t.substring (1);
+        int acc = 0;
+        if (rest.startsWith ("#") || rest.startsWith (juce::String::fromUTF8 ("\xe2\x99\xaf"))) { acc = 1; rest = rest.fromFirstOccurrenceOf (rest.substring (0, 1), false, false); }
+        else if (rest.startsWith ("b") && ! rest.startsWithIgnoreCase ("bass")) { acc = -1; rest = rest.substring (1); }
+        const auto r = rest.toLowerCase();
+        const bool isKey = r.isEmpty() || r == "m" || r == "min" || r == "minor" || r == "maj" || r == "major" || r == "dur" || r == "moll";
+        if (! isKey || (t[0] != letter && r.isEmpty()))   // einzelnes kleines "a" o.ae. ignorieren
+            continue;
+        static const int pcs[] = { 9, 11, 0, 2, 4, 5, 7 };   // A B C D E F G
+        const int pc = (pcs[letter - 'A'] + acc + 12) % 12;
+        return 60 + pc;   // Oktave 3 (C3 = 60)
+    }
+    return -1;
+}
+
+void ScrapeProcessor::setRootOverride (int midiOrMode)
+{
+    rootOverride = midiOrMode;
+    updateEffectiveRoot();
+    sendChangeMessage();
+}
+
+void ScrapeProcessor::updateEffectiveRoot()
+{
+    const int ov = rootOverride.load();
+    float root = noPitch;
+    if (ov >= 0)
+        root = (float) ov;
+    else if (ov == rootAuto)
+    {
+        const juce::ScopedLock sl (peaksLock);
+        // Echter Grundton des Samples (inkl. Cents), damit die passende Taste die Originalhoehe spielt
+        if (detected.tonal)
+            root = juce::jlimit (0.0f, 127.0f, detected.midi);
+    }
+    effectiveRoot = root;
+}
+
+//==============================================================================
+// Aufnahme
+void ScrapeProcessor::setCaptureSource (CaptureSource s)
+{
+    captureSource = (int) s;
+    sendChangeMessage();
+}
+
+void ScrapeProcessor::startRecording()
+{
+    if (capturing)
+        return;
+
+    capturing = true;
+    resultStatus = {};
+    pageStatus = {};
+    recorder.begin();
+
+    if (getCaptureSource() == CaptureSource::tap)
+    {
+        tap.start ([this] (const float* l, const float* r, int n, double sr) { recorder.push (l, r, n, sr); });
+    }
+    else if (onArmPage)
+        onArmPage (true);
+
+    sendChangeMessage();
+}
+
+void ScrapeProcessor::stopRecording()
+{
+    if (! capturing)
+        return;
+    capturing = false;
+
+    tap.stop();
+    if (onArmPage)
+        onArmPage (false);
+
+    finishRecording();
+    sendChangeMessage();
+}
+
+void ScrapeProcessor::finishRecording()
+{
+    juce::AudioBuffer<float> buf;
+    double sr = 0.0;
+    const bool got = recorder.end (buf, sr);
+
+    if (! got)
+    {
+        resultStatus = recorder.gotAnyAudio() ? "Recording too short"
+                                              : "Nothing recorded. Start playback in the page first, or try the other source.";
+        return;
+    }
+
+    const auto folder = getRecordingsFolder();
+    const auto name = "Scrape_" + juce::Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S");
+    const auto file = writeWav (buf, sr, folder, name);
+    if (! file.existsAsFile())
+    {
+        resultStatus = "Could not save the recording to " + folder.getFullPathName();
+        return;
+    }
+
+    if (loadSample (file, true))
+        resultStatus = "Recorded " + juce::String ((double) buf.getNumSamples() / sr, 1) + " s. Trim it and play it on the keys.";
+    else
+        resultStatus = "Could not load the recording";
+}
+
+juce::String ScrapeProcessor::getStatusText() const
+{
+    if (capturing)
+    {
+        juce::String s = getCaptureSource() == CaptureSource::tap ? tap.getStatus()
+                                                                   : (pageStatus.isNotEmpty() ? pageStatus : juce::String ("Capturing page audio"));
+        if (recorder.getSeconds() > 2.0 && ! recorder.gotAnyAudio())
+            s += ". No signal yet: is the page playing? Try the other source.";
+        else if (recorder.getSeconds() > 2.0 && recorder.getSilentSeconds() > 3.0)
+            s += ". Silence for " + juce::String ((int) recorder.getSilentSeconds()) + " s";
+        return s;
+    }
+    return resultStatus;
+}
+
+juce::File ScrapeProcessor::writeWav (const juce::AudioBuffer<float>& buf, double sr, const juce::File& folder, const juce::String& name)
+{
+    if (! folder.createDirectory().wasOk())
+        return {};
+
+    const auto file = folder.getNonexistentChildFile (name, ".wav", false);
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::FileOutputStream> os (file.createOutputStream());
+    if (os == nullptr)
+        return {};
+    std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (os.get(), sr, (unsigned int) buf.getNumChannels(), 24, {}, 0));
+    if (writer == nullptr)
+        return {};
+    os.release();   // gehoert jetzt dem Writer
+    writer->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+    writer.reset();
+    return file;
+}
+
+juce::File ScrapeProcessor::exportTrimmed()
+{
+    juce::AudioBuffer<float> region;
+    double sr = 44100.0;
+    juce::String name = "Scrape";
+    {
+        const juce::SpinLock::ScopedLockType sl (sampleLock);
+        if (currentSample == nullptr)
+            return {};
+        const auto& b = currentSample->buffer;
+        sr = currentSample->sampleRate;
+        name = currentSample->name;
+        const int n = b.getNumSamples();
+        const double s = (double) param (pStart) * n;
+        const int i0 = juce::jlimit (0, n - 1, (int) s);
+        const int i1 = juce::jlimit (i0 + 1, n, (int) (s + (double) param (pLength) * (n - s)));
+        region.setSize (b.getNumChannels(), i1 - i0);
+        for (int ch = 0; ch < region.getNumChannels(); ++ch)
+            region.copyFrom (ch, 0, b, ch, i0, i1 - i0);
+    }
+
+    // Kurze Fades gegen Klicks an den Schnittkanten
+    const int fade = juce::jmin (region.getNumSamples() / 2, (int) (sr * 0.003));
+    if (fade > 1)
+    {
+        region.applyGainRamp (0, fade, 0.0f, 1.0f);
+        region.applyGainRamp (region.getNumSamples() - fade, fade, 1.0f, 0.0f);
+    }
+
+    if (exportNormalize)
+    {
+        const float peak = region.getMagnitude (0, region.getNumSamples());
+        if (peak > 1.0e-5f)
+            region.applyGain (juce::Decibels::decibelsToGain (-1.0f) / peak);
+    }
+
+    return writeWav (region, sr, getRecordingsFolder().getChildFile ("Export"), name + "_trim");
+}
+
+//==============================================================================
+ScrapeProcessor::Svf ScrapeProcessor::makeSvf (float fc, double sr)
+{
+    Svf f;
+    f.on = true;
+    const float g = std::tan (juce::MathConstants<float>::pi * juce::jlimit (10.0f, (float) (sr * 0.45), fc) / (float) sr);
+    f.k = 1.41421f;   // Q 0.707
+    f.a1 = 1.0f / (1.0f + g * (g + f.k));
+    f.a2 = g * f.a1;
+    f.a3 = g * f.a2;
+    return f;
+}
+
+void ScrapeProcessor::processToneCut (juce::AudioBuffer<float>& buffer)
+{
+    const double sr = currentSampleRate;
+    const float tone = param (pTone);
+    const bool toneOn = std::abs (tone) > 0.005f;
+    const float toneCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 900.0f / (float) sr);
+    const float toneLow = 1.0f - 0.8f * tone, toneHigh = 1.0f + 0.8f * tone;
+    Svf hp, lp;
+    if (param (pLowCut) > 20.5f)     hp = makeSvf (param (pLowCut), sr);
+    if (param (pHighCut) < 19999.0f) lp = makeSvf (param (pHighCut), sr);
+
+    if (! toneOn && ! hp.on && ! lp.on)
+    {
+        for (int ch = 0; ch < 2; ++ch) { toneLp[ch] = hp1[ch] = hp2[ch] = lp1[ch] = lp2[ch] = 0.0f; }
+        return;
+    }
+
+    auto svf = [] (const Svf& f, float x, float& ic1, float& ic2, bool high)
+    {
+        const float v3 = x - ic2;
+        const float v1 = f.a1 * ic1 + f.a2 * v3;
+        const float v2 = ic2 + f.a2 * ic1 + f.a3 * v3;
+        ic1 = 2.0f * v1 - ic1;
+        ic2 = 2.0f * v2 - ic2;
+        return high ? x - f.k * v1 - v2 : v2;
+    };
+
+    const int numCh = juce::jmin (2, buffer.getNumChannels());
+    for (int ch = 0; ch < numCh; ++ch)
+    {
+        auto* d = buffer.getWritePointer (ch);
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+        {
+            float x = d[i];
+            if (toneOn)
+            {
+                toneLp[ch] += toneCoeff * (x - toneLp[ch]);
+                x = toneLp[ch] * toneLow + (x - toneLp[ch]) * toneHigh;
+            }
+            if (hp.on) x = svf (hp, x, hp1[ch], hp2[ch], true);
+            if (lp.on) x = svf (lp, x, lp1[ch], lp2[ch], false);
+            d[i] = x;
+        }
+    }
+}
+
+//==============================================================================
+void ScrapeProcessor::startVoice (int note, int midiVelocity, const SampleData* s)
+{
+    const float chokeStep = 1.0f / (float) juce::jmax (1.0, currentSampleRate * chokeFadeMs / 1000.0);
+
+    // Mono: jeder Hit wuergt die vorherigen ab. Poly: nur dieselbe Note (und Vorhoeren) wird abgewuergt.
+    const bool poly = param (pPoly) > 0.5f && note >= 0;
+    Voice* target = nullptr;
+    for (auto& v : voices)
+    {
+        if (v.active)
+        {
+            if (! poly || v.note == note || v.note < 0)
+                v.fadeStep = juce::jmax (v.fadeStep, chokeStep);
+        }
+        else if (target == nullptr)
+            target = &v;
+    }
+
+    if (target == nullptr)
+    {
+        target = &voices[0];
+        for (auto& v : voices)
+            if (v.age < target->age)
+                target = &v;
+    }
+
+    const float vel = (float) midiVelocity / 127.0f;
+    const float sens = param (pVelocity);
+
+    auto& v = *target;
+    v = Voice();
+    v.active = true;
+    v.note = note;
+    v.age = ++voiceCounter;
+    v.velocityGain = (1.0f - sens) + sens * vel * vel;
+    if (param (pChromatic) > 0.5f && note >= 0)
+    {
+        const float root = effectiveRoot.load();
+        v.noteOffset = (float) note - (root > noPitch + 1.0f ? root : (float) rootC3);
+    }
+    else
+        v.noteOffset = 0.0f;
+
+    if (s != nullptr)
+    {
+        const int n = s->buffer.getNumSamples();
+        const double start = (double) param (pStart) * n;
+        const double len   = (double) param (pLength) * (n - start);
+        v.sampleActive = true;
+        v.position = start;
+        v.endPosition = juce::jmin ((double) n - 1.0, start + len);
+        v.baseIncrement = s->sampleRate / currentSampleRate;
+    }
+
+    if (! v.sampleActive)
+        v.active = false;
+}
+
+void ScrapeProcessor::releaseVoices (int note)
+{
+    const float rel = param (pRelease);
+    if (rel >= releaseOffValue - 0.5f)
+        return; // One-Shot
+
+    const float coeff = decayCoeff (rel, currentSampleRate);
+    for (auto& v : voices)
+        if (v.active && v.note == note && ! v.releasing)
+        {
+            v.releasing = true;
+            v.releaseCoeff = coeff;
+        }
+}
+
+void ScrapeProcessor::renderVoices (juce::AudioBuffer<float>& out, int startSample, int numSamples, const SampleData* s)
+{
+    const int outChannels = out.getNumChannels();
+    const int srcChannels = s != nullptr ? s->buffer.getNumChannels() : 0;
+    const int n = s != nullptr ? s->buffer.getNumSamples() : 0;
+    const double sr = currentSampleRate;
+
+    const double attackSamples = param (pAttack) * 0.001 * sr;
+    const double holdSamples   = param (pHold)   * 0.001 * sr;
+    const bool   decayOn       = param (pDecay) < decayOffValue - 0.5f;
+    const float  ampCoeff      = decayOn ? decayCoeff (param (pDecay), sr) : 1.0f;
+    const float  pitchCoeff    = decayCoeff (param (pPitchDecay), sr);
+    const float  transpose     = param (pTranspose);
+    const float  pitchAmt      = param (pPitchAmt);
+    const double endFade       = sr * 0.002;
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        float l = 0.0f, r = 0.0f;
+
+        for (auto& v : voices)
+        {
+            if (! v.active)
+                continue;
+
+            const float pe = v.pitchEnv > envFloor ? v.pitchEnv : 0.0f;
+            v.pitchEnv *= pitchCoeff;
+            const float common = v.velocityGain * v.fadeGain * v.releaseGain;
+
+            if (v.sampleActive && s == nullptr)
+                v.sampleActive = false;
+
+            if (v.sampleActive)
+            {
+                switch (v.envStage)
+                {
+                    case 0:
+                        if (attackSamples < 1.0 || v.envSamples >= attackSamples)
+                        { v.envStage = 1; v.envSamples = 0.0; v.envLevel = 1.0f; }
+                        else
+                            v.envLevel = (float) (v.envSamples / attackSamples);
+                        break;
+                    case 1:
+                        v.envLevel = 1.0f;
+                        if (decayOn && v.envSamples >= holdSamples) { v.envStage = 2; v.envSamples = 0.0; }
+                        break;
+                    default:
+                        v.envLevel *= ampCoeff;
+                        break;
+                }
+                v.envSamples += 1.0;
+
+                const int   idx  = (int) v.position;
+                const float frac = (float) (v.position - idx);
+                auto at = [&] (int ch, int k) { return s->buffer.getSample (ch, juce::jlimit (0, n - 1, k)); };
+
+                const double remaining = v.endPosition - v.position;
+                const double inc = v.baseIncrement * std::exp2 ((transpose + v.noteOffset + pitchAmt * pe) / 12.0f);
+                const float  endGain = (float) juce::jlimit (0.0, 1.0, (remaining / inc) / endFade);
+
+                const float amp = v.envLevel * endGain * common;
+                const float sl = hermite (at (0, idx - 1), at (0, idx), at (0, idx + 1), at (0, idx + 2), frac);
+                const float sr2 = srcChannels > 1
+                    ? hermite (at (1, idx - 1), at (1, idx), at (1, idx + 1), at (1, idx + 2), frac) : sl;
+
+                l += sl * amp;
+                r += sr2 * amp;
+
+                v.position += inc;
+                if (v.position >= v.endPosition || (v.envStage == 2 && v.envLevel <= envFloor))
+                    v.sampleActive = false;
+            }
+
+            if (v.releasing)
+                v.releaseGain *= v.releaseCoeff;
+            if (v.fadeStep > 0.0f)
+                v.fadeGain -= v.fadeStep;
+
+            if (! v.sampleActive || v.fadeGain <= 0.0f || v.releaseGain <= envFloor)
+                v.active = false;
+        }
+
+        if (outChannels == 1)
+            out.addSample (0, startSample + i, 0.5f * (l + r));
+        else
+        {
+            out.addSample (0, startSample + i, l);
+            out.addSample (1, startSample + i, r);
+        }
+    }
+}
+
+void ScrapeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    buffer.clear();
+
+    const int numSamples = buffer.getNumSamples();
+
+    {
+        const juce::SpinLock::ScopedTryLockType tl (sampleLock);
+        const SampleData* s = tl.isLocked() ? currentSample.get() : nullptr;
+
+        if (previewRequested.exchange (false) && s != nullptr)
+            startVoice (-1, 100, s);
+
+        int pos = 0;
+        for (const auto meta : midi)
+        {
+            const auto msg = meta.getMessage();
+            const int when = juce::jlimit (0, numSamples, meta.samplePosition);
+
+            if (when > pos)
+            {
+                renderVoices (buffer, pos, when - pos, s);
+                pos = when;
+            }
+
+            if (msg.isNoteOn())
+                startVoice (msg.getNoteNumber(), msg.getVelocity(), s);
+            else if (msg.isNoteOff())
+                releaseVoices (msg.getNoteNumber());
+            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+                for (auto& v : voices)
+                    if (v.active)
+                        v.fadeStep = 1.0f / (float) (currentSampleRate * chokeFadeMs / 1000.0);
+        }
+
+        if (pos < numSamples)
+            renderVoices (buffer, pos, numSamples - pos, s);
+
+        // Playhead der juengsten Stimme
+        float newest = -1.0f;
+        juce::uint32 newestAge = 0;
+        if (s != nullptr)
+            for (auto& v : voices)
+                if (v.active && v.sampleActive && v.fadeStep == 0.0f && v.age > newestAge)
+                {
+                    newestAge = v.age;
+                    newest = (float) (v.position / s->buffer.getNumSamples());
+                }
+        playPosition = newest;
+    }
+
+    processToneCut (buffer);
+
+    // Output-Gain
+    gainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (param (pGain)));
+    if (gainSmoothed.isSmoothing())
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float g = gainSmoothed.getNextValue();
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.setSample (ch, i, buffer.getSample (ch, i) * g);
+        }
+    }
+    else
+        buffer.applyGain (gainSmoothed.getTargetValue());
+
+    const float peak = buffer.getMagnitude (0, numSamples);
+    const float prevPeak = outputPeak.load();
+    outputPeak = peak > prevPeak ? peak : prevPeak * 0.9f;
+}
+
+//==============================================================================
+void ScrapeProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+
+    state.setProperty ("samplePath", getLoadedFile().getFullPathName(), nullptr);
+    state.setProperty ("rootOverride", rootOverride.load(), nullptr);
+    state.setProperty ("lastUrl", lastUrl, nullptr);
+    state.setProperty ("captureSource", captureSource.load(), nullptr);
+    state.setProperty ("exportNormalize", exportNormalize, nullptr);
+
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
+        auto state = juce::ValueTree::fromXml (*xml);
+        if (! state.isValid())
+            return;
+
+        const juce::String path = state.getProperty ("samplePath").toString();
+        const int savedRoot = (int) state.getProperty ("rootOverride", rootAuto);
+        lastUrl = state.getProperty ("lastUrl").toString();
+        captureSource = (int) state.getProperty ("captureSource", (int) CaptureSource::tap);
+        exportNormalize = (bool) state.getProperty ("exportNormalize", true);
+        apvts.replaceState (state);
+
+        if (path.isNotEmpty())
+        {
+            juce::File f (path);
+            if (f.existsAsFile())
+                loadSample (f, false);   // setzt den Root auf Auto zurueck ...
+        }
+        setRootOverride (savedRoot);     // ... darum danach wiederherstellen
+    }
+}
+
+juce::AudioProcessorEditor* ScrapeProcessor::createEditor()
+{
+    return new ScrapeEditor (*this);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new ScrapeProcessor();
+}

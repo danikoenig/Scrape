@@ -1,0 +1,49 @@
+SCRAPE - INSTALLATION (macOS)
+by Dani Koenig
+https://github.com/danikoenig/scrape/releases
+
+English below / Deutsch weiter unten
+
+================================================================
+ENGLISH
+================================================================
+
+REQUIREMENTS
+- Mac with Apple Silicon (M1 or newer), macOS 11 or newer.
+- Recording with TAP needs macOS 14.2 or newer. PAGE mode works on older systems.
+- A DAW with VST3 (Bitwig, Ableton Live, Cubase, Reaper ...) or Audio Units (Logic Pro, GarageBand).
+
+INSTALL
+1. Download "Scrape-Installer.pkg" and double-click it.
+2. If macOS says it was not opened: System Settings > Privacy & Security > "Open Anyway".
+3. Restart your DAW and rescan plug-ins. Scrape is an instrument.
+
+FIRST RECORDING
+- TAP: macOS asks for permission to record system audio. Allow it.
+  If you use a DAW and nothing is recorded, check System Settings > Privacy & Security >
+  Screen & System Audio Recording and allow your DAW, or use the Standalone app.
+- PAGE: no permission needed.
+
+Recordings: ~/Music/Scrape. Dragged WAV files: ~/Music/Scrape/Export.
+
+================================================================
+DEUTSCH
+================================================================
+
+VORAUSSETZUNGEN
+- Mac mit Apple Silicon (M1 oder neuer), macOS 11 oder neuer.
+- Aufnahme mit TAP braucht macOS 14.2 oder neuer. PAGE funktioniert auch auf älteren Systemen.
+- Eine DAW mit VST3 oder Audio Units (Logic Pro, GarageBand).
+
+INSTALLATION
+1. "Scrape-Installer.pkg" laden und doppelklicken.
+2. Falls macOS meldet, es wurde nicht geöffnet: Systemeinstellungen > Datenschutz & Sicherheit > "Trotzdem öffnen".
+3. DAW neu starten und Plugins neu scannen. Scrape ist ein Instrument.
+
+ERSTE AUFNAHME
+- TAP: macOS fragt nach der Erlaubnis, Systemton aufzunehmen. Erlauben.
+  Wird in der DAW nichts aufgenommen: Systemeinstellungen > Datenschutz & Sicherheit >
+  Bildschirm- & Systemaudioaufnahme, dort die DAW erlauben, oder die Standalone-App nutzen.
+- PAGE: keine Erlaubnis nötig.
+
+Aufnahmen: ~/Music/Scrape. Gezogene WAV-Dateien: ~/Music/Scrape/Export.

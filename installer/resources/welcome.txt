@@ -1,0 +1,15 @@
+Scrape - a browser inside a plugin: record sound from the web, trim it, play it
+by Dani Koenig
+
+This installs Scrape as:
+- VST3:       /Library/Audio/Plug-Ins/VST3   (Bitwig, Ableton Live, Cubase, Reaper ...)
+- Audio Unit: /Library/Audio/Plug-Ins/Components   (Logic Pro, GarageBand)
+
+Requirements: Apple Silicon Mac (M1 or newer), macOS 11 or newer.
+
+---
+
+Installiert Scrape als VST3 und als Audio Unit (für Logic Pro und GarageBand).
+
+The Standalone app is a separate download.
+On first recording macOS asks for permission to record system audio.

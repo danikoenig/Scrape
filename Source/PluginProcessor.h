@@ -1,0 +1,208 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <vector>
+#include "PitchDetector.h"
+#include "Recorder.h"
+#include "ProcessTap.h"
+
+namespace ParamIDs
+{
+    // Sample (Start/Length wie bei One Shooter: Length ist ein Anteil des Rests ab Start)
+    inline constexpr const char* start      = "start";
+    inline constexpr const char* length     = "length";
+    inline constexpr const char* transpose  = "transpose";
+    // Pitch-Envelope
+    inline constexpr const char* pitchAmt   = "pitchAmt";
+    inline constexpr const char* pitchDecay = "pitchDecay";
+    // Amp-Envelope
+    inline constexpr const char* attack     = "attack";
+    inline constexpr const char* hold       = "hold";
+    inline constexpr const char* decay      = "decay";
+    inline constexpr const char* release    = "release";
+    // Tone / Cuts
+    inline constexpr const char* tone       = "tone";
+    inline constexpr const char* lowCut     = "lowCut";
+    inline constexpr const char* highCut    = "highCut";
+    // Output
+    inline constexpr const char* velocity   = "velocity";
+    inline constexpr const char* gain       = "gain";
+    inline constexpr const char* chromatic  = "chromatic";
+    inline constexpr const char* poly       = "poly";
+}
+
+inline constexpr float releaseOffValue = 5000.0f;    // Release aus = One-Shot
+inline constexpr float decayOffValue   = 10000.0f;   // Decay aus = Sample klingt bis zum Ende
+inline constexpr float noPitch  = -1000.0f;          // kein Grundton bekannt
+inline constexpr int   rootAuto = -1;                // automatisch erkennen
+inline constexpr int   rootNone = -2;                // aus: C3 = Originalhoehe
+inline constexpr int   rootC3   = 60;
+
+enum class CaptureSource { tap = 0, page = 1 };
+
+struct SampleData
+{
+    juce::AudioBuffer<float> buffer;
+    double sampleRate = 44100.0;
+    juce::String name;
+};
+
+class ScrapeProcessor : public juce::AudioProcessor,
+                        public juce::ChangeBroadcaster
+{
+public:
+    ScrapeProcessor();
+    ~ScrapeProcessor() override;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    using AudioProcessor::processBlock;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    //==========================================================================
+    // Sample
+    static bool isSupportedFile (const juce::File& file);
+    bool loadSample (const juce::File& file, bool resetTrim);
+    WaveformPeaks getPeaks() const;
+    juce::File getLoadedFile() const      { const juce::ScopedLock sl (peaksLock); return loadedFile; }
+    bool hasSample() const                { return loadedNumSamples.load() > 0; }
+    double getSampleSeconds() const       { return loadedNumSamples.load() / juce::jmax (1.0, loadedSampleRate.load()); }
+    // Laenge des gewaehlten Ausschnitts in Sekunden
+    double getRegionSeconds() const;
+
+    // Ausschnitt (Trim) als WAV in den Export-Ordner schreiben, fuer Drag & Drop
+    juce::File exportTrimmed();
+    bool exportNormalize = true;
+
+    static juce::File getRecordingsFolder();
+
+    //==========================================================================
+    // Aufnahme
+    void startRecording();
+    void stopRecording();
+    bool isRecording() const              { return capturing; }
+    Recorder& getRecorder()               { return recorder; }
+    ProcessTap& getTap()                  { return tap; }
+    CaptureSource getCaptureSource() const { return (CaptureSource) captureSource.load(); }
+    void setCaptureSource (CaptureSource s);
+    juce::String getStatusText() const;
+    void setPageStatus (const juce::String& s) { pageStatus = s; }
+    std::function<void (bool)> onArmPage;   // Editor schaltet das JavaScript der Seite scharf / aus
+
+    //==========================================================================
+    // Root-Note (Tonerkennung / manuell)
+    PitchResult getDetectedPitch() const  { const juce::ScopedLock sl (peaksLock); return detected; }
+    int    getRootOverride() const        { return rootOverride.load(); }
+    void   setRootOverride (int midiOrMode);
+    float  getEffectiveRoot() const       { return effectiveRoot.load(); }   // noPitch = keiner
+    bool   isRootFromFileName() const     { return rootFromName.load(); }
+    static int rootFromFileName (const juce::String& name);
+    // Erkennt den Grundton neu, nur im gewaehlten Ausschnitt (nach dem Trimmen)
+    void   redetectRoot();
+
+    //==========================================================================
+    // Fuer den Editor
+    void  triggerPreview()                { previewRequested = true; }
+    float getPlayPosition() const         { return playPosition.load(); }
+    float getOutputPeak() const           { return outputPeak.load(); }
+
+    juce::String lastUrl;
+
+    juce::AudioProcessorValueTreeState apvts;
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+    struct Voice
+    {
+        bool   active = false;
+        int    note = -1;
+        float  noteOffset = 0.0f;   // Halbtoene relativ zur Root-Note (Chromatic)
+        bool   sampleActive = false;
+        double position = 0.0, endPosition = 0.0, baseIncrement = 1.0;
+        int    envStage = 0;
+        double envSamples = 0.0;
+        float  envLevel = 0.0f;
+        float  pitchEnv = 1.0f;
+        float  velocityGain = 1.0f;
+        bool   releasing = false;
+        float  releaseGain = 1.0f;
+        float  releaseCoeff = 1.0f;
+        float  fadeGain = 1.0f;     // Choke
+        float  fadeStep = 0.0f;
+        juce::uint32 age = 0;
+    };
+
+    void startVoice (int note, int midiVelocity, const SampleData* s);
+    void releaseVoices (int note);
+    void renderVoices (juce::AudioBuffer<float>& out, int startSample, int numSamples, const SampleData* s);
+    void processToneCut (juce::AudioBuffer<float>& buffer);
+    void updateEffectiveRoot();
+    juce::File writeWav (const juce::AudioBuffer<float>& buf, double sr, const juce::File& folder, const juce::String& name);
+    void finishRecording();
+
+    juce::AudioFormatManager formatManager;
+
+    juce::SpinLock sampleLock;
+    std::unique_ptr<SampleData> currentSample;
+
+    mutable juce::CriticalSection peaksLock;
+    WaveformPeaks peaks;
+    juce::File loadedFile;
+    PitchResult detected;
+
+    static constexpr int maxVoices = 8;
+    Voice voices[maxVoices];
+    juce::uint32 voiceCounter = 0;
+    double currentSampleRate = 44100.0;
+
+    juce::SmoothedValue<float> gainSmoothed;
+    float toneLp[2] {}, hp1[2] {}, hp2[2] {}, lp1[2] {}, lp2[2] {};
+    struct Svf { bool on = false; float a1 = 1.0f, a2 = 0.0f, a3 = 0.0f, k = 1.41421f; };
+    static Svf makeSvf (float fc, double sr);
+
+    std::atomic<float> playPosition { -1.0f };
+    std::atomic<float> outputPeak { 0.0f };
+    std::atomic<bool>  previewRequested { false };
+    std::atomic<int>   loadedNumSamples { 0 };
+    std::atomic<double> loadedSampleRate { 44100.0 };
+    std::atomic<int>   rootOverride { rootAuto };
+    std::atomic<float> effectiveRoot { noPitch };
+    std::atomic<bool>  rootFromName { false };
+
+    Recorder recorder;
+    ProcessTap tap;
+    std::atomic<int> captureSource { (int) CaptureSource::tap };
+    bool capturing = false;
+    juce::String pageStatus, resultStatus;
+
+    std::atomic<float>* p[16] {};
+    enum P { pStart, pLength, pTranspose, pPitchAmt, pPitchDecay, pAttack, pHold, pDecay, pRelease,
+             pTone, pLowCut, pHighCut, pVelocity, pGain, pChromatic, pPoly };
+    float param (P i) const { return p[i]->load(); }
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScrapeProcessor)
+};

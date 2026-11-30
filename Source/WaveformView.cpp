@@ -1,0 +1,301 @@
+#include "WaveformView.h"
+#include "Colours.h"
+#include <cmath>
+
+using namespace ShooterColours;
+
+namespace
+{
+    const juce::Colour waveDim { 0xff4a4d55 };
+    const juce::Colour recRed  { 0xffff4d5e };
+}
+
+WaveformView::WaveformView (ScrapeProcessor& p) : processor (p)
+{
+    setPeaks (processor.getPeaks());
+}
+
+void WaveformView::setPeaks (WaveformPeaks newPeaks)
+{
+    peaks = std::move (newPeaks);
+    waveCache = {};
+    repaint();
+}
+
+void WaveformView::setLive (WaveformPeaks livePeaks)
+{
+    live = std::move (livePeaks);
+    waveCache = {};
+    repaint();
+}
+
+void WaveformView::setRecording (bool r)
+{
+    if (recording == r)
+        return;
+    recording = r;
+    if (! r)
+        live = {};
+    waveCache = {};
+    repaint();
+}
+
+float WaveformView::startFrac() const
+{
+    return processor.apvts.getRawParameterValue (ParamIDs::start)->load();
+}
+
+float WaveformView::endFrac() const
+{
+    const float s = startFrac();
+    const float l = processor.apvts.getRawParameterValue (ParamIDs::length)->load();
+    return s + (1.0f - s) * l;
+}
+
+juce::Rectangle<float> WaveformView::waveArea() const
+{
+    return getLocalBounds().toFloat().reduced (10.0f, 0.0f).withTrimmedTop (22.0f).withTrimmedBottom (8.0f);
+}
+
+float WaveformView::xForFrac (float f) const
+{
+    auto a = waveArea();
+    return a.getX() + a.getWidth() * juce::jlimit (0.0f, 1.0f, f);
+}
+
+float WaveformView::fracForX (float x) const
+{
+    auto a = waveArea();
+    return juce::jlimit (0.0f, 1.0f, (x - a.getX()) / juce::jmax (1.0f, a.getWidth()));
+}
+
+WaveformView::Drag WaveformView::hitTestMarker (float x) const
+{
+    if (recording || peaks.isEmpty())
+        return Drag::none;
+    const float ds = std::abs (x - xForFrac (startFrac()));
+    const float de = std::abs (x - xForFrac (endFrac()));
+    constexpr float tol = 9.0f;
+    if (ds <= tol && ds <= de) return Drag::start;
+    if (de <= tol)             return Drag::end;
+    return Drag::none;
+}
+
+void WaveformView::setParam (const char* id, float value)
+{
+    if (auto* prm = processor.apvts.getParameter (id))
+        prm->setValueNotifyingHost (prm->convertTo0to1 (value));
+}
+
+void WaveformView::refresh()
+{
+    const float pp = processor.getPlayPosition();
+    const float s = startFrac(), e = endFrac();
+    if (pp != lastPlayPos || s != lastStart || e != lastEnd)
+    {
+        lastPlayPos = pp; lastStart = s; lastEnd = e;
+        repaint();
+    }
+}
+
+void WaveformView::paint (juce::Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat();
+
+    g.setColour (inset);
+    g.fillRoundedRectangle (bounds, 8.0f);
+    g.setColour (dragHover ? accent : (recording ? recRed.withAlpha (0.7f) : cardBorder));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, dragHover || recording ? 2.0f : 1.0f);
+
+    const auto& pk = shown();
+    if (pk.isEmpty())
+    {
+        g.setColour (textDim);
+        g.setFont (juce::FontOptions (15.0f));
+        g.drawFittedText (recording ? "Listening..." : "Browse, press REC while the page plays",
+                          getLocalBounds().translated (0, -8), juce::Justification::centred, 1);
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawFittedText (recording ? "" : "or drop an audio file here", getLocalBounds().translated (0, 14),
+                          juce::Justification::centred, 1);
+        return;
+    }
+
+    auto a = waveArea();
+    const float mid = a.getCentreY();
+    const float xs = recording ? a.getX() : xForFrac (startFrac());
+    const float xe = recording ? a.getRight() : xForFrac (endFrac());
+    const double totalSec = pk.sampleRate > 0.0 ? (double) pk.numSourceSamples / pk.sampleRate : 0.0;
+
+    // Zeitleiste
+    if (totalSec > 0.0)
+    {
+        static const double steps[] = { 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0 };
+        double step = steps[9];
+        for (double s : steps)
+            if (totalSec / s <= 12.0) { step = s; break; }
+
+        g.setFont (juce::FontOptions (9.5f));
+        for (double t = 0.0; t <= totalSec + 1.0e-6; t += step)
+        {
+            const float x = a.getX() + a.getWidth() * (float) (t / totalSec);
+            g.setColour (juce::Colours::white.withAlpha (0.07f));
+            g.fillRect (x, a.getY(), 1.0f, a.getHeight());
+            g.setColour (textDim);
+            const auto label = step < 1.0 ? juce::String (t, 1) + "s" : juce::String ((int) std::round (t)) + "s";
+            g.drawText (label, juce::Rectangle<float> (x + 3.0f, 3.0f, 40.0f, 14.0f), juce::Justification::centredLeft);
+        }
+    }
+
+    // Wellenform (auto-zoom fuer leise Aufnahmen)
+    if (waveCache.isEmpty())
+    {
+        float peakMax = 0.0001f;
+        for (size_t i = 0; i < pk.mins.size(); ++i)
+            peakMax = juce::jmax (peakMax, std::abs (pk.mins[i]), std::abs (pk.maxs[i]));
+        waveScale = juce::jmin (30.0f, 0.92f / peakMax);
+
+        const int n = (int) pk.mins.size();
+        const float h = a.getHeight() * 0.5f;
+        juce::Path top;
+        top.startNewSubPath (a.getX(), mid);
+        for (int i = 0; i < n; ++i)
+            top.lineTo (a.getX() + a.getWidth() * (float) i / (float) juce::jmax (1, n - 1), mid - pk.maxs[(size_t) i] * waveScale * h);
+        for (int i = n - 1; i >= 0; --i)
+            top.lineTo (a.getX() + a.getWidth() * (float) i / (float) juce::jmax (1, n - 1), mid - pk.mins[(size_t) i] * waveScale * h);
+        top.closeSubPath();
+        waveCache = top;
+    }
+
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (juce::Rectangle<float> (xs, a.getY(), xe - xs, a.getHeight()).toNearestInt());
+        juce::ColourGradient grad (accent2, 0.0f, a.getY(), accent2, 0.0f, a.getBottom(), false);
+        grad.addColour (0.5, recording ? recRed : accent);
+        g.setGradientFill (grad);
+        g.fillPath (waveCache);
+    }
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        g.excludeClipRegion (juce::Rectangle<float> (xs, a.getY() - 30.0f, xe - xs, a.getHeight() + 60.0f).toNearestInt());
+        g.setColour (waveDim);
+        g.fillPath (waveCache);
+    }
+
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawHorizontalLine ((int) mid, a.getX(), a.getRight());
+
+    if (recording)
+    {
+        g.setColour (recRed);
+        g.fillEllipse (a.getRight() - 16.0f, a.getY() + 4.0f, 8.0f, 8.0f);
+        return;
+    }
+
+    // Marker
+    auto drawMarker = [&] (float x, bool isStart)
+    {
+        g.setColour (text);
+        g.fillRect (x - 1.0f, a.getY() - 6.0f, 2.0f, a.getHeight() + 6.0f);
+        juce::Path flag;
+        const float fy = a.getBottom() - 16.0f;
+        if (isStart) flag.addRoundedRectangle (x, fy, 12.0f, 16.0f, 3.0f, 3.0f, false, true, false, true);
+        else         flag.addRoundedRectangle (x - 12.0f, fy, 12.0f, 16.0f, 3.0f, 3.0f, true, false, true, false);
+        g.fillPath (flag);
+        g.setColour (inset);
+        g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+        g.drawText (isStart ? "S" : "E", juce::Rectangle<float> (isStart ? x : x - 12.0f, fy, 12.0f, 16.0f),
+                    juce::Justification::centred);
+    };
+    drawMarker (xs, true);
+    drawMarker (xe, false);
+
+    // Laenge des Ausschnitts
+    if (totalSec > 0.0)
+    {
+        const double region = (double) (endFrac() - startFrac()) * totalSec;
+        g.setColour (text);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.drawText (juce::String (region, 2) + " s", juce::Rectangle<float> ((xs + xe) * 0.5f - 40.0f, a.getBottom() - 18.0f, 80.0f, 14.0f),
+                    juce::Justification::centred);
+    }
+
+    // Playhead
+    const float pp = processor.getPlayPosition();
+    if (pp >= 0.0f)
+    {
+        const float x = xForFrac (pp);
+        g.setColour (juce::Colours::white.withAlpha (0.15f));
+        g.fillRect (x - 3.0f, a.getY(), 6.0f, a.getHeight());
+        g.setColour (juce::Colours::white);
+        g.fillRect (x - 0.75f, a.getY(), 1.5f, a.getHeight());
+    }
+}
+
+void WaveformView::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (hitTestMarker ((float) e.x) != Drag::none ? juce::MouseCursor::LeftRightResizeCursor
+                                                               : juce::MouseCursor::NormalCursor);
+}
+
+void WaveformView::mouseDown (const juce::MouseEvent& e)
+{
+    if (recording || peaks.isEmpty())
+        return;
+
+    dragging = hitTestMarker ((float) e.x);
+    if (dragging == Drag::none)
+    {
+        const float x = (float) e.x;
+        dragging = std::abs (x - xForFrac (startFrac())) < std::abs (x - xForFrac (endFrac())) ? Drag::start : Drag::end;
+    }
+    if (dragging == Drag::start)
+        processor.apvts.getParameter (ParamIDs::start)->beginChangeGesture();
+    processor.apvts.getParameter (ParamIDs::length)->beginChangeGesture();
+    mouseDrag (e);
+}
+
+void WaveformView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging == Drag::none)
+        return;
+
+    const float f = fracForX ((float) e.x);
+    const float end = endFrac();
+
+    if (dragging == Drag::start)
+    {
+        const float newStart = juce::jlimit (0.0f, end - 0.001f, f);
+        setParam (ParamIDs::start, newStart);
+        setParam (ParamIDs::length, juce::jlimit (0.001f, 1.0f, (end - newStart) / juce::jmax (0.0001f, 1.0f - newStart)));
+    }
+    else
+    {
+        const float s = startFrac();
+        const float newEnd = juce::jmax (f, s + 0.001f);
+        setParam (ParamIDs::length, juce::jlimit (0.001f, 1.0f, (newEnd - s) / juce::jmax (0.0001f, 1.0f - s)));
+    }
+    repaint();
+}
+
+void WaveformView::mouseUp (const juce::MouseEvent&)
+{
+    if (dragging == Drag::none)
+        return;
+    if (dragging == Drag::start)
+        processor.apvts.getParameter (ParamIDs::start)->endChangeGesture();
+    processor.apvts.getParameter (ParamIDs::length)->endChangeGesture();
+    dragging = Drag::none;
+    if (onTrimChanged)
+        onTrimChanged();
+}
+
+void WaveformView::mouseDoubleClick (const juce::MouseEvent&)
+{
+    if (recording)
+        return;
+    setParam (ParamIDs::start, 0.0f);
+    setParam (ParamIDs::length, 1.0f);
+    repaint();
+    if (onTrimChanged)
+        onTrimChanged();
+}
