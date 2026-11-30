@@ -119,6 +119,7 @@ struct ProcessTap::Impl : private juce::Timer
     bool running = false;
 
     std::vector<float> scratchL, scratchR;
+    std::atomic<int> layoutBuffers { 0 }, layoutChannels { 0 };
 
     ~Impl() override { stopAll(); }
 
@@ -180,6 +181,8 @@ struct ProcessTap::Impl : private juce::Timer
     API_AVAILABLE (macos (14.2))
     bool buildTap (const std::vector<AudioObjectID>& procs, juce::String& err)
     {
+        layoutBuffers = 0;
+        layoutChannels = 0;
         teardown();
 
         NSMutableArray<NSNumber*>* list = [NSMutableArray array];
@@ -271,32 +274,57 @@ struct ProcessTap::Impl : private juce::Timer
                 if (in == nullptr || in->mNumberBuffers == 0 || self->callback == nullptr)
                     return;
 
-                // Aufbau der Puffer entscheidet, nicht die Formatflags des Taps: Aggregate Devices
-                // liefern meist einen verschachtelten Puffer mit 2 Kanaelen.
-                if (in->mNumberBuffers == 1 && in->mBuffers[0].mNumberChannels >= 2)
+                // Das Aggregate Device kann neben dem Tap auch die Eingaenge des Ausgabegeraets enthalten
+                // (z.B. ein Audio-Interface mit vielen Eingaengen). Alle Kanaele aller Puffer werden der Reihe nach
+                // durchnummeriert, der Tap steht als Stereopaar am Ende.
+                UInt32 total = 0;
+                int frames = 0x7fffffff;
+                for (UInt32 b = 0; b < in->mNumberBuffers; ++b)
                 {
-                    const auto& b = in->mBuffers[0];
-                    const auto* d = static_cast<const float*> (b.mData);
-                    const int frames = (int) (b.mDataByteSize / (sizeof (float) * b.mNumberChannels));
-                    for (int done = 0; done < frames;)
-                    {
-                        const int n = juce::jmin (16384, frames - done);
-                        for (int i = 0; i < n; ++i)
-                        {
-                            const float* f = d + (size_t) (done + i) * b.mNumberChannels;
-                            self->scratchL[(size_t) i] = f[0];
-                            self->scratchR[(size_t) i] = f[1];
-                        }
-                        self->callback (self->scratchL.data(), self->scratchR.data(), n, rate);
-                        done += n;
-                    }
+                    const auto& ab = in->mBuffers[b];
+                    if (ab.mNumberChannels == 0 || ab.mData == nullptr)
+                        return;
+                    total += ab.mNumberChannels;
+                    frames = juce::jmin (frames, (int) (ab.mDataByteSize / (sizeof (float) * ab.mNumberChannels)));
                 }
-                else
+                self->layoutBuffers = (int) in->mNumberBuffers;
+                self->layoutChannels = (int) total;
+                if (total == 0 || frames <= 0)
+                    return;
+
+                auto locate = [in] (UInt32 c, const float*& base, UInt32& stride)
                 {
-                    const auto* l = static_cast<const float*> (in->mBuffers[0].mData);
-                    const auto* r = in->mNumberBuffers > 1 ? static_cast<const float*> (in->mBuffers[1].mData) : l;
-                    const int frames = (int) (in->mBuffers[0].mDataByteSize / sizeof (float));
-                    self->callback (l, r, frames, rate);
+                    UInt32 acc = 0;
+                    for (UInt32 b = 0; b < in->mNumberBuffers; ++b)
+                    {
+                        const auto& ab = in->mBuffers[b];
+                        if (c < acc + ab.mNumberChannels)
+                        {
+                            base = static_cast<const float*> (ab.mData) + (c - acc);
+                            stride = ab.mNumberChannels;
+                            return;
+                        }
+                        acc += ab.mNumberChannels;
+                    }
+                };
+                const UInt32 cL = total >= 2 ? total - 2 : 0, cR = total >= 2 ? total - 1 : 0;
+                const float *baseL = nullptr, *baseR = nullptr;
+                UInt32 strideL = 1, strideR = 1;
+                locate (cL, baseL, strideL);
+                locate (cR, baseR, strideR);
+                if (baseL == nullptr || baseR == nullptr)
+                    return;
+
+                for (int done = 0; done < frames;)
+                {
+                    const int n = juce::jmin (16384, frames - done);
+                    for (int i = 0; i < n; ++i)
+                    {
+                        self->scratchL[(size_t) i] = baseL[(size_t) (done + i) * strideL];
+                        self->scratchR[(size_t) i] = baseR[(size_t) (done + i) * strideR];
+                    }
+                    self->callback (self->scratchL.data(), self->scratchR.data(), n, rate);
+                    done += n;
                 }
             });
 
@@ -370,6 +398,12 @@ void ProcessTap::stop()
 }
 
 bool ProcessTap::isActive() const { return impl->tapID != kAudioObjectUnknown; }
-juce::String ProcessTap::getStatus() const { return impl->status; }
+juce::String ProcessTap::getStatus() const
+{
+    auto s = impl->status;
+    if (impl->layoutChannels.load() > 0)
+        s += " [in: " + juce::String (impl->layoutBuffers.load()) + " buf, " + juce::String (impl->layoutChannels.load()) + " ch]";
+    return s;
+}
 
 #endif

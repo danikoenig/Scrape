@@ -1,3 +1,8 @@
+## Scrape 1.1.4
+
+- Fixed: TAP recording with audio interfaces that have many inputs (garbled, ringing sample). The page audio is now taken from the right channels
+- The status line shows the input layout while recording, e.g. "[in: 1 buf, 20 ch]"
+
 ## Scrape 1.1.3
 
 - Fixed: if one channel of a take is completely silent, the other one is copied, so recordings are no longer left-only
