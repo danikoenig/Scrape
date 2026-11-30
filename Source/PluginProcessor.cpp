@@ -694,7 +694,8 @@ juce::String ScrapeProcessor::getStatusText() const
                        : (pageStatus.isNotEmpty() ? pageStatus : juce::String ("Capturing page audio"));
         if (recorder.getSeconds() > 2.0 && ! recorder.gotAnyAudio())
             s += getCaptureSource() == CaptureSource::input ? ". No signal yet: is the page playing and routed to this input?"
-                                                            : ". No signal yet: is the page playing? Try the other source.";
+                                                            : ". No browser sound yet. Is the page playing? If it stays silent, pick an audio input in the source menu "
+                                                              "(a loopback, or the line-in the browser sound is routed to).";
         else if (recorder.getSeconds() > 2.0 && recorder.getSilentSeconds() > 3.0)
             s += ". Silence for " + juce::String ((int) recorder.getSilentSeconds()) + " s";
         return s;

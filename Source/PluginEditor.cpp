@@ -627,8 +627,11 @@ void ScrapeEditor::showSourceMenu()
     const auto cur = processor.getCaptureSource();
     juce::PopupMenu m;
     // Browserton: TAP (macOS 14.2+) oder, auf aelteren Systemen, die Aufnahme innerhalb der Seite
-    m.addItem (1, "Browser sound", true, cur != CaptureSource::input);
+    m.addSectionHeader ("FROM THE BROWSER");
+    m.addItem (1, "Browser sound (direct)", true, cur != CaptureSource::input);
     m.addSeparator();
+    m.addSectionHeader ("FROM AN AUDIO INPUT (LOOPBACK, LINE-IN, INTERFACE)");
+    m.addItem (-2, "Route the browser sound to this input first", false, false);
 
     struct Pick { juce::String device; int first, count; };
     auto picks = std::make_shared<std::vector<Pick>>();
@@ -641,7 +644,7 @@ void ScrapeEditor::showSourceMenu()
     };
     std::stable_sort (devices.begin(), devices.end(), [&] (const auto& x, const auto& y) { return isLoop (x.name) && ! isLoop (y.name); });
     if (devices.empty())
-        m.addItem (-1, "INPUT: no audio input found", false, false);
+        m.addItem (-1, "No audio input found", false, false);
 
     for (auto& d : devices)
     {
@@ -662,7 +665,7 @@ void ScrapeEditor::showSourceMenu()
                             && processor.getInputChannel() == c && processor.getInputChannelCount() == 1;
             sub.addItem (1000 + (int) picks->size() - 1, juce::String (c + 1), true, on);
         }
-        m.addSubMenu (juce::String (isLoop (d.name) ? "INPUT (loopback): " : "INPUT: ") + d.name, sub, true, nullptr, cur == CaptureSource::input && processor.getInputDevice() == d.name);
+        m.addSubMenu (juce::String (isLoop (d.name) ? "Loopback: " : "Input: ") + d.name, sub, true, nullptr, cur == CaptureSource::input && processor.getInputDevice() == d.name);
     }
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&sourceButton),

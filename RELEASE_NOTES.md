@@ -1,3 +1,8 @@
+## Scrape 1.3.5
+
+- Clearer source menu: "From the browser" (Browser sound, direct) and "From an audio input" (loopback, line-in, interface; loopback devices first)
+- If the browser sound stays silent, the status line suggests picking an audio input with a loopback
+
 ## Scrape 1.3.4
 
 - The slice settings sit under the waveform now (no popup): sensitivity and the key of the first slice (< > by one key, Shift by an octave). The SLICE button in the header switches the slice mode on and off directly, moving the sensitivity switches it on as well
