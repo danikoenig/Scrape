@@ -1,7 +1,11 @@
-## Scrape 1.1.4
+## Scrape 1.2.0
 
+- New source INPUT: record from any audio input, e.g. a loopback channel pair (Loopback, BlackHole, or the loopback channels of your interface). Pick it in the source menu next to REC. Loopback devices are listed first
+- TAP stays the default
 - Fixed: TAP recording with audio interfaces that have many inputs (garbled, ringing sample). The page audio is now taken from the right channels
 - The status line shows the input layout while recording, e.g. "[in: 1 buf, 20 ch]"
+- INPUT needs microphone access for your DAW (macOS asks once)
+
 
 ## Scrape 1.1.3
 

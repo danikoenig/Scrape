@@ -397,6 +397,15 @@ void ScrapeProcessor::setCaptureSource (CaptureSource s)
     sendChangeMessage();
 }
 
+void ScrapeProcessor::setInputChoice (const juce::String& device, int firstChannel, int numChannels)
+{
+    inputDevice = device;
+    inputChannel = firstChannel;
+    inputCount = numChannels;
+    captureSource = (int) CaptureSource::input;
+    sendChangeMessage();
+}
+
 void ScrapeProcessor::startRecording()
 {
     if (capturing)
@@ -407,7 +416,19 @@ void ScrapeProcessor::startRecording()
     pageStatus = {};
     recorder.begin();
 
-    if (getCaptureSource() == CaptureSource::tap)
+    if (getCaptureSource() == CaptureSource::input)
+    {
+        if (! input.start (inputDevice, inputChannel, inputCount,
+                           [this] (const float* l, const float* r, int n, double sr) { recorder.push (l, r, n, sr); }))
+        {
+            resultStatus = input.getStatus();
+            recorder.cancel();
+            capturing = false;
+            sendChangeMessage();
+            return;
+        }
+    }
+    else if (getCaptureSource() == CaptureSource::tap)
     {
         tap.start ([this] (const float* l, const float* r, int n, double sr) { recorder.push (l, r, n, sr); });
     }
@@ -424,6 +445,7 @@ void ScrapeProcessor::stopRecording()
     capturing = false;
 
     tap.stop();
+    input.stop();
     if (onArmPage)
         onArmPage (false);
 
@@ -472,10 +494,12 @@ juce::String ScrapeProcessor::getStatusText() const
 {
     if (capturing)
     {
-        juce::String s = getCaptureSource() == CaptureSource::tap ? tap.getStatus()
-                                                                   : (pageStatus.isNotEmpty() ? pageStatus : juce::String ("Capturing page audio"));
+        juce::String s = getCaptureSource() == CaptureSource::input ? input.getStatus()
+                       : getCaptureSource() == CaptureSource::tap ? tap.getStatus()
+                       : (pageStatus.isNotEmpty() ? pageStatus : juce::String ("Capturing page audio"));
         if (recorder.getSeconds() > 2.0 && ! recorder.gotAnyAudio())
-            s += ". No signal yet: is the page playing? Try the other source.";
+            s += getCaptureSource() == CaptureSource::input ? ". No signal yet: is the page playing and routed to this input?"
+                                                            : ". No signal yet: is the page playing? Try the other source.";
         else if (recorder.getSeconds() > 2.0 && recorder.getSilentSeconds() > 3.0)
             s += ". Silence for " + juce::String ((int) recorder.getSilentSeconds()) + " s";
         return s;
@@ -850,6 +874,9 @@ void ScrapeProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("rootOverride", rootOverride.load(), nullptr);
     state.setProperty ("lastUrl", lastUrl, nullptr);
     state.setProperty ("captureSource", captureSource.load(), nullptr);
+    state.setProperty ("inputDevice", inputDevice, nullptr);
+    state.setProperty ("inputChannel", inputChannel, nullptr);
+    state.setProperty ("inputCount", inputCount, nullptr);
     state.setProperty ("exportNormalize", exportNormalize, nullptr);
 
     if (auto xml = state.createXml())
@@ -868,6 +895,11 @@ void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
         const int savedRoot = (int) state.getProperty ("rootOverride", rootAuto);
         lastUrl = state.getProperty ("lastUrl").toString();
         captureSource = (int) state.getProperty ("captureSource", (int) CaptureSource::tap);
+        inputDevice = state.getProperty ("inputDevice").toString();
+        inputChannel = (int) state.getProperty ("inputChannel", 0);
+        inputCount = (int) state.getProperty ("inputCount", 2);
+        if (captureSource.load() == (int) CaptureSource::input && inputDevice.isEmpty())
+            captureSource = (int) CaptureSource::tap;
         exportNormalize = (bool) state.getProperty ("exportNormalize", true);
         apvts.replaceState (state);
 

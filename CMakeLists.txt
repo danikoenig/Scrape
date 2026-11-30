@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Scrape VERSION 1.1.4)
+project(Scrape VERSION 1.2.0)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -48,10 +48,11 @@ juce_add_plugin(Scrape
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Instrument Sampler
-    PLIST_TO_MERGE "<plist><dict><key>NSAudioCaptureUsageDescription</key><string>Scrape records the sound of the web page you are browsing inside the plugin.</string></dict></plist>")
+    PLIST_TO_MERGE "<plist><dict><key>NSAudioCaptureUsageDescription</key><string>Scrape records the sound of the web page you are browsing inside the plugin.</string><key>NSMicrophoneUsageDescription</key><string>Scrape can record from an audio input of your choice, for example a loopback channel.</string></dict></plist>")
 
 target_sources(Scrape PRIVATE
     Source/PluginProcessor.cpp
+        Source/InputCapture.cpp
     Source/PluginEditor.cpp
     Source/WaveformView.cpp
     Source/Recorder.cpp

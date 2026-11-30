@@ -103,7 +103,9 @@ private:
     RecButton recButton;
     juce::Label timeLabel, statusLabel;
     LevelBar levelBar;
-    juce::ToggleButton sourceButton;       // aus = TAP, an = PAGE
+    juce::TextButton sourceButton;         // Menue: TAP, PAGE oder Input-Kanalpaar
+    void showSourceMenu();
+    void updateSourceLabel();
     juce::TextButton playButton { "PLAY" };
     juce::ToggleButton normalizeButton { "NORMALIZE EXPORT" };
     DragPill dragPill;

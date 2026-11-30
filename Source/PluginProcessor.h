@@ -9,6 +9,7 @@
 #include "PitchDetector.h"
 #include "Recorder.h"
 #include "ProcessTap.h"
+#include "InputCapture.h"
 
 namespace ParamIDs
 {
@@ -43,7 +44,7 @@ inline constexpr int   rootAuto = -1;                // automatisch erkennen
 inline constexpr int   rootNone = -2;                // aus: C3 = Originalhoehe
 inline constexpr int   rootC3   = 60;
 
-enum class CaptureSource { tap = 0, page = 1 };
+enum class CaptureSource { tap = 0, page = 1, input = 2 };
 
 struct SampleData
 {
@@ -112,6 +113,10 @@ public:
     ProcessTap& getTap()                  { return tap; }
     CaptureSource getCaptureSource() const { return (CaptureSource) captureSource.load(); }
     void setCaptureSource (CaptureSource s);
+    void setInputChoice (const juce::String& device, int firstChannel, int numChannels);   // schaltet auf INPUT
+    juce::String getInputDevice() const   { return inputDevice; }
+    int  getInputChannel() const          { return inputChannel; }
+    int  getInputChannelCount() const     { return inputCount; }
     juce::String getStatusText() const;
     void setPageStatus (const juce::String& s) { pageStatus = s; }
     std::function<void (bool)> onArmPage;   // Editor schaltet das JavaScript der Seite scharf / aus
@@ -200,6 +205,9 @@ private:
 
     Recorder recorder;
     ProcessTap tap;
+    InputCapture input;
+    juce::String inputDevice;
+    int inputChannel = 0, inputCount = 2;
     std::atomic<int> captureSource { (int) CaptureSource::tap };
     bool capturing = false;
     juce::String pageStatus, resultStatus;

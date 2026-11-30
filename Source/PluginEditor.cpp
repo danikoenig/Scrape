@@ -143,22 +143,9 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     addAndMakeVisible (statusLabel);
     addAndMakeVisible (levelBar);
 
-    sourceButton.getProperties().set ("style", "segment");
-    sourceButton.getProperties().set ("left", "TAP");
-    sourceButton.getProperties().set ("right", "PAGE");
-    sourceButton.getProperties().set ("accent", accent.toString());
-    sourceButton.setTooltip ("TAP: records the page's sound from the system (macOS 14.2+, allow audio capture once). "
-                             "PAGE: records inside the page, no permission needed, but not every site allows it.");
-    sourceButton.onClick = [this]
-    {
-        if (processor.isRecording())
-        {
-            sourceButton.setToggleState (processor.getCaptureSource() == CaptureSource::page, juce::dontSendNotification);
-            return;
-        }
-        const bool page = sourceButton.getToggleState() || ! ProcessTap::isSupported();
-        processor.setCaptureSource (page ? CaptureSource::page : CaptureSource::tap);
-    };
+    sourceButton.setTooltip ("Where the sound comes from. TAP: the page's sound from the system (macOS 14.2+). "
+                             "PAGE: inside the web page. INPUT: an audio input, e.g. a loopback channel pair.");
+    sourceButton.onClick = [this] { if (! processor.isRecording()) showSourceMenu(); };
     addAndMakeVisible (sourceButton);
 
     clearButton.setTooltip ("Remove the sample and start over. The recorded WAV stays in ~/Music/Scrape.");
@@ -248,8 +235,7 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     const bool tapOk = ProcessTap::isSupported();
     if (! tapOk)
         processor.setCaptureSource (CaptureSource::page);
-    sourceButton.setToggleState (processor.getCaptureSource() == CaptureSource::page, juce::dontSendNotification);
-    sourceButton.setEnabled (tapOk);
+    updateSourceLabel();
 
     setSize (windowW, windowH);
     updateInfo();
@@ -395,7 +381,7 @@ void ScrapeEditor::filesDropped (const juce::StringArray& files, int, int)
 void ScrapeEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     waveform.setPeaks (processor.getPeaks());
-    sourceButton.setToggleState (processor.getCaptureSource() == CaptureSource::page, juce::dontSendNotification);
+    updateSourceLabel();
     updateInfo();
 }
 
@@ -405,7 +391,7 @@ void ScrapeEditor::timerCallback()
     recButton.setToggleState (rec, juce::dontSendNotification);
     recButton.repaint();
     waveform.setRecording (rec);
-    sourceButton.setEnabled (ProcessTap::isSupported() && ! rec);
+    sourceButton.setEnabled (! rec);
     clearButton.setEnabled (! rec && processor.hasSample());
     trimButton.setEnabled (! rec && processor.hasSample() && processor.isTrimmed());
 
@@ -548,4 +534,79 @@ void ScrapeEditor::applyRootText()
     }
     rootEditor->setColour (juce::TextEditor::outlineColourId, accent2);
     rootEditor->setVisible (false);
+}
+
+//==============================================================================
+void ScrapeEditor::updateSourceLabel()
+{
+    juce::String t = "TAP";
+    switch (processor.getCaptureSource())
+    {
+        case CaptureSource::page:  t = "PAGE"; break;
+        case CaptureSource::input:
+        {
+            const int c = processor.getInputChannel() + 1;
+            t = "IN " + juce::String (c) + (processor.getInputChannelCount() == 2 ? "/" + juce::String (c + 1) : juce::String());
+            break;
+        }
+        default: break;
+    }
+    sourceButton.setButtonText (t + "  v");
+}
+
+void ScrapeEditor::showSourceMenu()
+{
+    const auto cur = processor.getCaptureSource();
+    juce::PopupMenu m;
+    m.addItem (1, "TAP  (system sound of the page)", ProcessTap::isSupported(), cur == CaptureSource::tap);
+    m.addItem (2, "PAGE  (inside the web page)", true, cur == CaptureSource::page);
+    m.addSeparator();
+
+    struct Pick { juce::String device; int first, count; };
+    auto picks = std::make_shared<std::vector<Pick>>();
+    auto devices = InputCapture::listInputs();
+    // Virtuelle Loopback-Geraete (Loopback, BlackHole, Soundflower ...) zuerst: das sind die, die Systemton liefern
+    const auto isLoop = [] (const juce::String& n)
+    {
+        return n.containsIgnoreCase ("loopback") || n.containsIgnoreCase ("blackhole") || n.containsIgnoreCase ("soundflower")
+            || n.containsIgnoreCase ("ishowu") || n.containsIgnoreCase ("vb-cable") || n.containsIgnoreCase ("audio hijack");
+    };
+    std::stable_sort (devices.begin(), devices.end(), [&] (const auto& x, const auto& y) { return isLoop (x.name) && ! isLoop (y.name); });
+    if (devices.empty())
+        m.addItem (-1, "INPUT: no audio input found", false, false);
+
+    for (auto& d : devices)
+    {
+        juce::PopupMenu sub;
+        const int n = d.channelNames.size();
+        for (int c = 0; c + 1 < n; c += 2)
+        {
+            picks->push_back ({ d.name, c, 2 });
+            const bool on = cur == CaptureSource::input && processor.getInputDevice() == d.name
+                            && processor.getInputChannel() == c && processor.getInputChannelCount() == 2;
+            sub.addItem (1000 + (int) picks->size() - 1, juce::String (c + 1) + "/" + juce::String (c + 2), true, on);
+        }
+        sub.addSeparator();
+        for (int c = 0; c < n; ++c)
+        {
+            picks->push_back ({ d.name, c, 1 });
+            const bool on = cur == CaptureSource::input && processor.getInputDevice() == d.name
+                            && processor.getInputChannel() == c && processor.getInputChannelCount() == 1;
+            sub.addItem (1000 + (int) picks->size() - 1, juce::String (c + 1), true, on);
+        }
+        m.addSubMenu (juce::String (isLoop (d.name) ? "INPUT (loopback): " : "INPUT: ") + d.name, sub, true, nullptr, cur == CaptureSource::input && processor.getInputDevice() == d.name);
+    }
+
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&sourceButton),
+                     [safe = juce::Component::SafePointer<ScrapeEditor> (this), picks] (int res)
+                     {
+                         if (safe == nullptr || res <= 0) return;
+                         if (res == 1)      safe->processor.setCaptureSource (CaptureSource::tap);
+                         else if (res == 2) safe->processor.setCaptureSource (CaptureSource::page);
+                         else if (res >= 1000 && (size_t) (res - 1000) < picks->size())
+                         {
+                             const auto& p = (*picks)[(size_t) (res - 1000)];
+                             safe->processor.setInputChoice (p.device, p.first, p.count);
+                         }
+                     });
 }
