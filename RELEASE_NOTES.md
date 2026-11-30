@@ -1,3 +1,7 @@
+## Scrape 1.3.3
+
+- Slice mode reacts better to soft sounds (piano, pads): higher sensitivity values now also find small rises in level
+
 ## Scrape 1.3.2
 
 - Browser sound: if none of the page's WebKit processes plays sound but another WebKit process does (for example the shared GPU process), that one is tapped too
