@@ -494,7 +494,7 @@ juce::String ProcessTap::getStatus() const
         juce::String lv;
         for (int b = 0; b < juce::jmin (8, impl->layoutBuffers.load()); ++b)
             lv += (b > 0 ? " / " : "") + (impl->bufPeak[b].load() < 1.0e-6f ? juce::String ("silent")
-                                                                              : juce::String (juce::Decibels::gainToDecibels (impl->bufPeak[b].load()), 0) + " dB");
+                                                                              : juce::String (20.0f * std::log10 (impl->bufPeak[b].load()), 0) + " dB");
         s += " [in: " + layout + " ch, using " + juce::String (impl->chosenStart.load() + 1) + "/" + juce::String (impl->chosenStart.load() + 2)
              + ", levels " + lv + "]";
     }
