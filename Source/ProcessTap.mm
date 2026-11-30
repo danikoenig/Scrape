@@ -30,7 +30,7 @@ namespace
         bool printable = true;
         for (int i = 0; i < 4; ++i)
             printable = printable && c[i] >= 32 && c[i] < 127;
-        return printable ? juce::String ("'") + c + "'" : juce::String ((int) s);
+        return printable ? (juce::String ("'") + juce::String (juce::CharPointer_ASCII (c)) + "'") : juce::String ((int) s);
     }
 
     API_AVAILABLE (macos (14.2))
