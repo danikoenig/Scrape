@@ -1,3 +1,9 @@
+## Scrape 1.3.4
+
+- The slice settings sit under the waveform now (no popup): sensitivity and the key of the first slice (< > by one key, Shift by an octave). The SLICE button in the header switches the slice mode on and off directly, moving the sensitivity switches it on as well
+- Less space between SCRAPE and "by Dani Koenig", like in the other plugins
+- The slice sensitivity curve is back as in 1.3.1
+
 ## Scrape 1.3.3
 
 - Slice mode reacts better to soft sounds (piano, pads): higher sensitivity values now also find small rises in level

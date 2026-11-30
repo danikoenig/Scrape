@@ -60,9 +60,7 @@ namespace Slicer
     inline std::vector<int> pickTransients (const std::vector<float>& ratio, int i0, int i1, double sr, float sens)
     {
         std::vector<int> out { i0 };
-        // Schwelle in dB ueber dem lokalen Mittel: bei hoher Empfindlichkeit schon kleine Anstiege (weiche Klaenge)
-        const float inv = 1.0f - juce::jlimit (0.0f, 1.0f, sens);
-        const float thr = std::pow (10.0f, (14.0f * std::pow (inv, 1.6f) + 0.25f) / 10.0f);
+        const float thr = std::pow (10.0f, juce::jmap (juce::jlimit (0.0f, 1.0f, sens), 1.1f, 0.15f));
         const int minGap = juce::jmax (hop, (int) (sr * 0.04));
         const int frames = (int) ratio.size();
 
