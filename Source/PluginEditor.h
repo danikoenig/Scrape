@@ -198,6 +198,7 @@ private:
     juce::TextButton sourceButton;         // Menue: TAP, PAGE oder Input-Kanalpaar
     void showSourceMenu();
     void updateSourceLabel();
+    juce::Rectangle<int> browserArea;      // Platz des Browsers; bei SYSTEM / APP zeigt er stattdessen eine Info
     juce::TextButton playButton { "PLAY" };
     juce::ToggleButton normalizeButton { "NORMALIZE" };
     DragPill dragPill;
