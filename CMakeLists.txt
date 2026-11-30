@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Scrape VERSION 1.1.0)
+project(Scrape VERSION 1.1.1)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -21,6 +21,16 @@ else()
         GIT_SHALLOW ON)
     FetchContent_MakeAvailable(JUCE)
 endif()
+
+# CLAP (Bitwig, Reaper u.a.) ueber clap-juce-extensions
+include(FetchContent)
+FetchContent_Declare(
+    clap-juce-extensions
+    GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+    GIT_TAG main
+    GIT_SUBMODULES_RECURSE TRUE
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(clap-juce-extensions)
 
 juce_add_plugin(Scrape
     COMPANY_NAME "Dani Koenig"
@@ -72,6 +82,10 @@ target_link_libraries(Scrape
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+clap_juce_extensions_plugin(TARGET Scrape
+    CLAP_ID "ch.danikoenig.scrape"
+    CLAP_FEATURES instrument sampler stereo)
 
 if(APPLE)
     target_link_libraries(Scrape PRIVATE "-framework CoreAudio" "-framework AudioToolbox" "-framework Foundation")

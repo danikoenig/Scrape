@@ -30,7 +30,7 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
       - name: Build
-        run: cmake --build build --config Release --target Scrape_VST3 Scrape_AU -j 4
+        run: cmake --build build --config Release --target Scrape_VST3 Scrape_AU Scrape_CLAP -j 4
 
       - name: Validate AU (auval)
         run: |
@@ -47,9 +47,11 @@ jobs:
           ART=build/Scrape_artefacts/Release
           codesign --force --deep --sign - "$ART/VST3/Scrape.vst3"
           codesign --force --deep --sign - "$ART/AU/Scrape.component"
+          codesign --force --deep --sign - "$ART/CLAP/Scrape.clap"
           mkdir -p dist "pkg/Scrape"
           cp -R "$ART/VST3/Scrape.vst3" "pkg/Scrape/"
           cp -R "$ART/AU/Scrape.component" "pkg/Scrape/"
+          cp -R "$ART/CLAP/Scrape.clap" "pkg/Scrape/"
           cp INSTALL.txt "pkg/Scrape/INSTALL.txt"
           ditto -c -k --keepParent "pkg/Scrape" "dist/Scrape-VST3-macOS-arm64.zip"
 
@@ -74,6 +76,14 @@ jobs:
           pkgbuild --root pkgroot-au --component-plist build/pkg/component-au.plist \
             --identifier ch.danikoenig.scrape.au --version "$VERSION" \
             --install-location "/Library/Audio/Plug-Ins/Components" build/pkg/ScrapeAU.pkg
+          # CLAP-Paket
+          mkdir -p pkgroot-clap
+          cp -R "$ART/CLAP/Scrape.clap" pkgroot-clap/
+          pkgbuild --analyze --root pkgroot-clap build/pkg/component-clap.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO build/pkg/component-clap.plist
+          pkgbuild --root pkgroot-clap --component-plist build/pkg/component-clap.plist \
+            --identifier ch.danikoenig.scrape.clap --version "$VERSION" \
+            --install-location "/Library/Audio/Plug-Ins/CLAP" build/pkg/ScrapeCLAP.pkg
           sed "s/@VERSION@/$VERSION/g" installer/distribution.xml > build/pkg/distribution.xml
           productbuild --distribution build/pkg/distribution.xml --resources installer/resources \
             --package-path build/pkg "dist/Scrape-Installer.pkg"

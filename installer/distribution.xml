@@ -14,6 +14,7 @@
         <line choice="default">
             <line choice="ch.danikoenig.scrape.vst3"/>
             <line choice="ch.danikoenig.scrape.au"/>
+            <line choice="ch.danikoenig.scrape.clap"/>
         </line>
     </choices-outline>
     <choice id="default"/>
@@ -23,6 +24,10 @@
     <choice id="ch.danikoenig.scrape.au" visible="false">
         <pkg-ref id="ch.danikoenig.scrape.au"/>
     </choice>
+    <choice id="ch.danikoenig.scrape.clap" visible="false">
+        <pkg-ref id="ch.danikoenig.scrape.clap"/>
+    </choice>
+    <pkg-ref id="ch.danikoenig.scrape.clap" version="@VERSION@" onConclusion="none">ScrapeCLAP.pkg</pkg-ref>
     <pkg-ref id="ch.danikoenig.scrape.vst3" version="@VERSION@" onConclusion="none">ScrapeVST3.pkg</pkg-ref>
     <pkg-ref id="ch.danikoenig.scrape.au" version="@VERSION@" onConclusion="none">ScrapeAU.pkg</pkg-ref>
 </installer-gui-script>
