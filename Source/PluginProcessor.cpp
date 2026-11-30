@@ -42,6 +42,9 @@ ScrapeProcessor::ScrapeProcessor()
         jassert (p[i] != nullptr);
     }
 
+    for (auto& b : sliceBoundsArr)
+        b = 0;
+
     recorder.onLimitReached = [this] { stopRecording(); };
 }
 
@@ -94,7 +97,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ScrapeProcessor::createLayou
     addFloat (ParamIDs::gain,       "Gain",        { -36.0f, 12.0f, 0.1f }, 0.0f, db);
 
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::chromatic, 1 }, "Chromatic", true));
-    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::poly, 1 }, "Poly", true));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::poly, 1 }, "Poly", false));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::reverse, 1 }, "Reverse", false));
 
     return layout;
@@ -196,6 +199,8 @@ bool ScrapeProcessor::loadSample (const juce::File& file, bool resetTrim)
         det = PitchDetector::detect (region, sr);
     }
 
+    auto newOnsets = Slicer::analyse (data->buffer);
+
     std::unique_ptr<SampleData> old;
     {
         const juce::SpinLock::ScopedLockType sl (sampleLock);
@@ -214,10 +219,13 @@ bool ScrapeProcessor::loadSample (const juce::File& file, bool resetTrim)
         peaks = std::move (newPeaks);
         loadedFile = file;
         detected = det;
+        onsetRatio = std::move (newOnsets);
     }
+    ++sampleSerial;
     rootFromName = fromName;
     rootOverride = fromName ? rootAuto : rootNone;
     updateEffectiveRoot();
+    updateSlices (true);
 
     sendChangeMessage();
     return true;
@@ -280,13 +288,16 @@ void ScrapeProcessor::clearSample()
         peaks = {};
         loadedFile = juce::File();
         detected = {};
+        onsetRatio.clear();
     }
+    ++sampleSerial;
+    updateSlices (true);
     for (auto* id : { ParamIDs::start, ParamIDs::length })
         if (auto* prm = apvts.getParameter (id))
             prm->setValueNotifyingHost (prm->getDefaultValue());
 
     rootFromName = false;
-    rootOverride = rootAuto;
+    rootOverride = rootNone;
     resultStatus = {};
     updateEffectiveRoot();
     sendChangeMessage();
@@ -333,6 +344,62 @@ void ScrapeProcessor::redetectRoot()
     rootFromName = false;
     updateEffectiveRoot();
     sendChangeMessage();
+}
+
+//==============================================================================
+// Slices
+std::vector<int> ScrapeProcessor::getSliceBounds() const
+{
+    std::vector<int> out;
+    const int num = sliceNum.load();
+    for (int i = 0; i <= num && i <= Slicer::maxSlices; ++i)
+        out.push_back (sliceBoundsArr[i].load());
+    return out;
+}
+
+void ScrapeProcessor::updateSlices (bool force)
+{
+    const bool on = sliceOn.load();
+    const int type = sliceType.load(), count = sliceCount.load(), serial = sampleSerial.load();
+    const float sens = sliceSens.load();
+    const double st = param (pStart), len = param (pLength);
+
+    if (! force && on == sigOn && type == sigType && count == sigCount && serial == sigSample
+        && sens == sigSens && st == sigStart && len == sigLength)
+        return;
+    sigOn = on; sigType = type; sigCount = count; sigSample = serial; sigSens = sens; sigStart = st; sigLength = len;
+
+    const int n = loadedNumSamples.load();
+    if (! on || n <= 0)
+    {
+        sliceNum = 0;
+        ++sliceSerial;
+        return;
+    }
+
+    const double s = st * n;
+    const int i0 = juce::jlimit (0, n - 1, (int) s);
+    const int i1 = juce::jlimit (i0 + 1, n, (int) (s + len * (n - s)));
+
+    std::vector<int> starts;
+    if (type == 1)
+        starts = Slicer::equalParts (i0, i1, count);
+    else
+    {
+        std::vector<float> ratio;
+        {
+            const juce::ScopedLock sl (peaksLock);
+            ratio = onsetRatio;
+        }
+        starts = Slicer::pickTransients (ratio, i0, i1, loadedSampleRate.load(), sens);
+    }
+
+    const int num = juce::jmin ((int) starts.size(), Slicer::maxSlices);
+    for (int i = 0; i < num; ++i)
+        sliceBoundsArr[i] = starts[(size_t) i];
+    sliceBoundsArr[num] = i1;
+    sliceNum = num;
+    ++sliceSerial;
 }
 
 //==============================================================================
@@ -634,6 +701,15 @@ void ScrapeProcessor::processToneCut (juce::AudioBuffer<float>& buffer)
 //==============================================================================
 void ScrapeProcessor::startVoice (int note, int midiVelocity, const SampleData* s)
 {
+    // Slice-Mode: Tasten ausserhalb der Slices bleiben stumm und wuergen nichts ab
+    int sliceIdx = -1;
+    if (sliceOn.load() && note >= 0)
+    {
+        sliceIdx = note - sliceFirstKey.load();
+        if (sliceIdx < 0 || sliceIdx >= sliceNum.load())
+            return;
+    }
+
     const float chokeStep = 1.0f / (float) juce::jmax (1.0, currentSampleRate * chokeFadeMs / 1000.0);
 
     // Mono: jeder Hit wuergt die vorherigen ab. Poly: nur dieselbe Note (und Vorhoeren) wird abgewuergt.
@@ -667,7 +743,7 @@ void ScrapeProcessor::startVoice (int note, int midiVelocity, const SampleData* 
     v.note = note;
     v.age = ++voiceCounter;
     v.velocityGain = (1.0f - sens) + sens * vel * vel;
-    if (param (pChromatic) > 0.5f && note >= 0)
+    if (sliceIdx < 0 && param (pChromatic) > 0.5f && note >= 0)
     {
         const float root = effectiveRoot.load();
         v.noteOffset = (float) note - (root > noPitch + 1.0f ? root : (float) rootC3);
@@ -681,10 +757,19 @@ void ScrapeProcessor::startVoice (int note, int midiVelocity, const SampleData* 
         const double start = (double) param (pStart) * n;
         const double len   = (double) param (pLength) * (n - start);
         v.sampleActive = true;
-        const double regionEnd = juce::jmin ((double) n - 1.0, start + len);
+        double regionEnd = juce::jmin ((double) n - 1.0, start + len);
+        double regionStart = start;
+        if (sliceIdx >= 0)
+        {
+            regionStart = (double) juce::jlimit (0, n - 1, sliceBoundsArr[sliceIdx].load());
+            regionEnd   = (double) juce::jlimit (0, n - 1, sliceBoundsArr[sliceIdx + 1].load());
+            if (regionEnd <= regionStart + 1.0)
+                regionEnd = juce::jmin ((double) n - 1.0, regionStart + 2.0);
+            v.sliced = true;
+        }
         v.reversed = param (pReverse) > 0.5f;
-        v.position     = v.reversed ? regionEnd : start;
-        v.endPosition  = v.reversed ? start : regionEnd;
+        v.position     = v.reversed ? regionEnd : regionStart;
+        v.endPosition  = v.reversed ? regionStart : regionEnd;
         v.baseIncrement = s->sampleRate / currentSampleRate;
     }
 
@@ -767,7 +852,13 @@ void ScrapeProcessor::renderVoices (juce::AudioBuffer<float>& out, int startSamp
                 const double inc = v.baseIncrement * std::exp2 ((transpose + v.noteOffset + pitchAmt * pe) / 12.0f);
                 const float  endGain = (float) juce::jlimit (0.0, 1.0, (remaining / inc) / endFade);
 
-                const float amp = v.envLevel * endGain * common;
+                float intro = 1.0f;
+                if (v.sliced)
+                {
+                    v.sinceStart += 1.0;
+                    intro = (float) juce::jmin (1.0, v.sinceStart / (sr * 0.0015));
+                }
+                const float amp = v.envLevel * endGain * common * intro;
                 const float sl = hermite (at (0, idx - 1), at (0, idx), at (0, idx + 1), at (0, idx + 2), frac);
                 const float sr2 = srcChannels > 1
                     ? hermite (at (1, idx - 1), at (1, idx), at (1, idx + 1), at (1, idx + 2), frac) : sl;
@@ -885,6 +976,13 @@ void ScrapeProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("inputChannel", inputChannel, nullptr);
     state.setProperty ("inputCount", inputCount, nullptr);
     state.setProperty ("exportNormalize", exportNormalize, nullptr);
+    state.setProperty ("sliceOn", sliceOn.load(), nullptr);
+    state.setProperty ("sliceType", sliceType.load(), nullptr);
+    state.setProperty ("sliceSens", sliceSens.load(), nullptr);
+    state.setProperty ("sliceCount", sliceCount.load(), nullptr);
+    state.setProperty ("sliceFirstKey", sliceFirstKey.load(), nullptr);
+    state.setProperty ("editorWidth", editorWidth, nullptr);
+    state.setProperty ("editorHeight", editorHeight, nullptr);
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -910,7 +1008,14 @@ void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (captureSource.load() == (int) CaptureSource::input && inputDevice.isEmpty())
             captureSource = (int) CaptureSource::tap;
         exportNormalize = (bool) state.getProperty ("exportNormalize", true);
+        sliceType = (int) state.getProperty ("sliceType", 0);
+        sliceSens = (float) (double) state.getProperty ("sliceSens", 0.5);
+        sliceCount = (int) state.getProperty ("sliceCount", 8);
+        sliceFirstKey = (int) state.getProperty ("sliceFirstKey", 36);
+        editorWidth = juce::jlimit (1100, 2600, (int) state.getProperty ("editorWidth", 1280));
+        editorHeight = juce::jlimit (700, 1500, (int) state.getProperty ("editorHeight", 720));
         apvts.replaceState (state);
+        sliceOn = (bool) state.getProperty ("sliceOn", false);
 
         if (path.isNotEmpty())
         {
@@ -919,6 +1024,7 @@ void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
                 loadSample (f, false);   // setzt den Root auf Auto zurueck ...
         }
         setRootOverride (savedRoot);     // ... darum danach wiederherstellen
+        updateSlices (true);
     }
 }
 

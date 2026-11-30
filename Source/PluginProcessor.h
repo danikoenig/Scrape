@@ -10,6 +10,7 @@
 #include "Recorder.h"
 #include "ProcessTap.h"
 #include "InputCapture.h"
+#include "Slicer.h"
 
 namespace ParamIDs
 {
@@ -133,6 +134,26 @@ public:
     void   redetectRoot();
 
     //==========================================================================
+    // Slice-Mode: jede Taste ab sliceFirstKey spielt einen Slice des Ausschnitts, in Originalhoehe
+    bool  isSliceOn() const               { return sliceOn.load(); }
+    void  setSliceOn (bool b)             { sliceOn = b; updateSlices (true); sendChangeMessage(); }
+    int   getSliceType() const            { return sliceType.load(); }       // 0 = Transienten, 1 = gleich lang
+    void  setSliceType (int t)            { sliceType = t; updateSlices (true); }
+    float getSliceSens() const            { return sliceSens.load(); }
+    void  setSliceSens (float s)          { sliceSens = s; updateSlices (true); }
+    int   getSliceCount() const           { return sliceCount.load(); }      // nur bei "gleich lang"
+    void  setSliceCount (int c)           { sliceCount = juce::jlimit (2, Slicer::maxSlices, c); updateSlices (true); }
+    int   getSliceFirstKey() const        { return sliceFirstKey.load(); }
+    void  setSliceFirstKey (int k)        { sliceFirstKey = juce::jlimit (0, 127 - Slicer::maxSlices, k); }
+    int   getNumSlices() const            { return sliceNum.load(); }
+    std::vector<int> getSliceBounds() const;   // absolute Samples: Starts und am Ende das Ende des Ausschnitts
+    int   getSliceSerial() const          { return sliceSerial.load(); }
+    // Neu berechnen, wenn sich Ausschnitt, Sample oder Einstellung geaendert haben (Message-Thread)
+    void  updateSlices (bool force = false);
+
+    int editorWidth = 1280, editorHeight = 720;
+
+    //==========================================================================
     // Fuer den Editor
     void  triggerPreview()                { previewRequested = true; }
     float getPlayPosition() const         { return playPosition.load(); }
@@ -163,6 +184,8 @@ private:
         float  releaseCoeff = 1.0f;
         float  fadeGain = 1.0f;     // Choke
         float  fadeStep = 0.0f;
+        bool   sliced = false;      // Slice-Stimme: kurzes Einblenden gegen Klicks
+        double sinceStart = 0.0;
         juce::uint32 age = 0;
     };
 
@@ -202,6 +225,21 @@ private:
     std::atomic<int>   rootOverride { rootNone };   // Standard: C3, Tonerkennung nur auf Wunsch
     std::atomic<float> effectiveRoot { noPitch };
     std::atomic<bool>  rootFromName { false };
+
+    std::atomic<bool>  sliceOn { false };
+    std::atomic<int>   sliceType { 0 };
+    std::atomic<float> sliceSens { 0.5f };
+    std::atomic<int>   sliceCount { 8 };
+    std::atomic<int>   sliceFirstKey { 36 };    // C1 (C3 = 60)
+    std::atomic<int>   sliceNum { 0 };
+    std::atomic<int>   sliceSerial { 0 };
+    std::atomic<int>   sampleSerial { 0 };
+    std::atomic<int>   sliceBoundsArr[Slicer::maxSlices + 1];
+    std::vector<float> onsetRatio;              // peaksLock
+    double sigStart = -1.0, sigLength = -1.0;
+    int sigSample = -1, sigType = -1, sigCount = -1;
+    float sigSens = -1.0f;
+    bool sigOn = false;
 
     Recorder recorder;
     ProcessTap tap;

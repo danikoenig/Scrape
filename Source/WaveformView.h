@@ -48,6 +48,7 @@ private:
     Drag dragging = Drag::none;
     bool dragHover = false;
     float lastPlayPos = -1.0f, lastStart = -1.0f, lastEnd = -1.0f;
+    int lastSliceSerial = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WaveformView)
 };

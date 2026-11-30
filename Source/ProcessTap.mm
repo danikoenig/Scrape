@@ -10,6 +10,7 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include <algorithm>
+#include <atomic>
 #include <vector>
 
 namespace
@@ -119,7 +120,10 @@ struct ProcessTap::Impl : private juce::Timer
     bool running = false;
 
     std::vector<float> scratchL, scratchR;
-    std::atomic<int> layoutBuffers { 0 }, layoutChannels { 0 };
+    std::atomic<int> layoutBuffers { 0 }, layoutChannels { 0 }, chosenStart { -1 };
+    std::atomic<int> bufCh[8];
+    float candEnergy[8] {};
+    int curCand = -1;
 
     ~Impl() override { stopAll(); }
 
@@ -183,6 +187,10 @@ struct ProcessTap::Impl : private juce::Timer
     {
         layoutBuffers = 0;
         layoutChannels = 0;
+        chosenStart = -1;
+        for (auto& b : bufCh) b = 0;
+        for (auto& e : candEnergy) e = 0.0f;
+        curCand = -1;
         teardown();
 
         NSMutableArray<NSNumber*>* list = [NSMutableArray array];
@@ -275,15 +283,22 @@ struct ProcessTap::Impl : private juce::Timer
                     return;
 
                 // Das Aggregate Device kann neben dem Tap auch die Eingaenge des Ausgabegeraets enthalten
-                // (z.B. ein Audio-Interface mit vielen Eingaengen). Alle Kanaele aller Puffer werden der Reihe nach
-                // durchnummeriert, der Tap steht als Stereopaar am Ende.
+                // (z.B. ein Audio-Interface mit 20 Eingaengen). Wo der Tap steht, ist nicht garantiert:
+                // Hat genau ein Puffer 2 Kanaele, ist das der Tap. Sonst werden das erste und das letzte
+                // Kanalpaar als Kandidaten gemessen, und das Paar mit dem Signal gewinnt.
                 UInt32 total = 0;
                 int frames = 0x7fffffff;
+                UInt32 twoStart[8];
+                int count2 = 0;
                 for (UInt32 b = 0; b < in->mNumberBuffers; ++b)
                 {
                     const auto& ab = in->mBuffers[b];
                     if (ab.mNumberChannels == 0 || ab.mData == nullptr)
                         return;
+                    if (b < 8)
+                        self->bufCh[b] = (int) ab.mNumberChannels;
+                    if (ab.mNumberChannels == 2 && count2 < 8)
+                        twoStart[count2++] = total;
                     total += ab.mNumberChannels;
                     frames = juce::jmin (frames, (int) (ab.mDataByteSize / (sizeof (float) * ab.mNumberChannels)));
                 }
@@ -291,6 +306,21 @@ struct ProcessTap::Impl : private juce::Timer
                 self->layoutChannels = (int) total;
                 if (total == 0 || frames <= 0)
                     return;
+
+                UInt32 cands[8];
+                int numCands = 0;
+                if (count2 == 1 && in->mNumberBuffers > 1)
+                    cands[numCands++] = twoStart[0];
+                else if (count2 > 1)
+                    for (int i = count2 - 1; i >= 0; --i)
+                        cands[numCands++] = twoStart[i];
+                else if (total > 2)
+                {
+                    cands[numCands++] = total - 2;
+                    cands[numCands++] = 0;
+                }
+                else
+                    cands[numCands++] = 0;
 
                 auto locate = [in] (UInt32 c, const float*& base, UInt32& stride)
                 {
@@ -307,7 +337,38 @@ struct ProcessTap::Impl : private juce::Timer
                         acc += ab.mNumberChannels;
                     }
                 };
-                const UInt32 cL = total >= 2 ? total - 2 : 0, cR = total >= 2 ? total - 1 : 0;
+
+                // Pegel jedes Kandidaten messen (Spitze, mit langsamem Abfall), nur bei mehreren Kandidaten
+                if (numCands > 1)
+                {
+                    for (int k = 0; k < numCands; ++k)
+                    {
+                        const float *bl = nullptr, *br = nullptr;
+                        UInt32 sl = 1, sr = 1;
+                        locate (cands[k], bl, sl);
+                        locate (cands[k] + 1 < total ? cands[k] + 1 : cands[k], br, sr);
+                        float pk = 0.0f;
+                        if (bl != nullptr && br != nullptr)
+                            for (int i = 0; i < frames; ++i)
+                                pk = juce::jmax (pk, std::abs (bl[(size_t) i * sl]), std::abs (br[(size_t) i * sr]));
+                        self->candEnergy[k] = juce::jmax (pk, self->candEnergy[k] * 0.98f);
+                    }
+                    if (self->curCand < 0 || self->curCand >= numCands)
+                        self->curCand = 0;
+                    int best = 0;
+                    for (int k = 1; k < numCands; ++k)
+                        if (self->candEnergy[k] > self->candEnergy[best])
+                            best = k;
+                    if (best != self->curCand && self->candEnergy[best] > 1.0e-4f
+                        && self->candEnergy[best] > self->candEnergy[self->curCand] * 4.0f)
+                        self->curCand = best;
+                }
+                else
+                    self->curCand = 0;
+
+                const UInt32 cL = cands[self->curCand];
+                const UInt32 cR = cL + 1 < total ? cL + 1 : cL;
+                self->chosenStart = (int) cL;
                 const float *baseL = nullptr, *baseR = nullptr;
                 UInt32 strideL = 1, strideR = 1;
                 locate (cL, baseL, strideL);
@@ -402,7 +463,12 @@ juce::String ProcessTap::getStatus() const
 {
     auto s = impl->status;
     if (impl->layoutChannels.load() > 0)
-        s += " [in: " + juce::String (impl->layoutBuffers.load()) + " buf, " + juce::String (impl->layoutChannels.load()) + " ch]";
+    {
+        juce::String layout;
+        for (int b = 0; b < juce::jmin (8, impl->layoutBuffers.load()); ++b)
+            layout += (b > 0 ? "+" : "") + juce::String (impl->bufCh[b].load());
+        s += " [in: " + layout + " ch, using " + juce::String (impl->chosenStart.load() + 1) + "/" + juce::String (impl->chosenStart.load() + 2) + "]";
+    }
     return s;
 }
 

@@ -91,9 +91,10 @@ void WaveformView::refresh()
 {
     const float pp = processor.getPlayPosition();
     const float s = startFrac(), e = endFrac();
-    if (pp != lastPlayPos || s != lastStart || e != lastEnd)
+    const int ss = processor.getSliceSerial();
+    if (pp != lastPlayPos || s != lastStart || e != lastEnd || ss != lastSliceSerial)
     {
-        lastPlayPos = pp; lastStart = s; lastEnd = e;
+        lastPlayPos = pp; lastStart = s; lastEnd = e; lastSliceSerial = ss;
         repaint();
     }
 }
@@ -206,6 +207,28 @@ void WaveformView::paint (juce::Graphics& g)
         g.drawText (isStart ? "S" : "E", juce::Rectangle<float> (isStart ? x : x - 12.0f, fy, 12.0f, 16.0f),
                     juce::Justification::centred);
     };
+    // Slices: duenne Linien mit Tastenname
+    if (processor.isSliceOn() && pk.numSourceSamples > 0)
+    {
+        const auto bounds = processor.getSliceBounds();
+        const int firstKey = processor.getSliceFirstKey();
+        const int num = (int) bounds.size() - 1;
+        g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+        for (int i = 0; i < num; ++i)
+        {
+            const float x = xForFrac ((float) bounds[(size_t) i] / (float) pk.numSourceSamples);
+            const float xNext = xForFrac ((float) bounds[(size_t) i + 1] / (float) pk.numSourceSamples);
+            g.setColour (delayCol.withAlpha (0.85f));
+            g.fillRect (x - 0.5f, a.getY(), 1.0f, a.getHeight());
+            if (xNext - x > 16.0f)
+            {
+                g.setColour (delayCol);
+                g.drawText (PitchDetector::noteName (firstKey + i), juce::Rectangle<float> (x + 3.0f, a.getY() + 2.0f, xNext - x - 4.0f, 12.0f),
+                            juce::Justification::centredLeft, false);
+            }
+        }
+    }
+
     drawMarker (xs, true);
     drawMarker (xe, false);
 

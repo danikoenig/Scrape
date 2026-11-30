@@ -26,11 +26,11 @@ private:
     float value = 0.0f;
 };
 
-// Root-Note-Anzeige: Klick = Menue, Doppelklick = eintippen
+// Root-Note-Anzeige: Klick = Popup mit Note und Oktave
 class RootPill : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    std::function<void()> onClick, onDoubleClick;
+    std::function<void()> onClick;
     void set (const juce::String& note, const juce::String& mode, bool dimmed)
     {
         if (note != noteText || mode != modeText || dimmed != dim) { noteText = note; modeText = mode; dim = dimmed; repaint(); }
@@ -40,7 +40,6 @@ public:
     {
         if (e.mouseWasClicked() && e.getNumberOfClicks() == 1 && onClick) onClick();
     }
-    void mouseDoubleClick (const juce::MouseEvent&) override { if (onDoubleClick) onDoubleClick(); }
 private:
     juce::String noteText, modeText;
     bool dim = false;
@@ -82,9 +81,8 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void updateInfo();
-    void showRootMenu();
-    void showRootEditor();
-    void applyRootText();
+    void showRootPicker();
+    void showSlicePanel();
 
     struct Module
     {
@@ -115,14 +113,14 @@ private:
     juce::ToggleButton chromaticButton, polyButton, reverseButton { "REVERSE" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chromaticAtt, polyAtt, reverseAtt;
     RootPill rootPill;
-    std::unique_ptr<juce::TextEditor> rootEditor;
+    juce::TextButton sliceButton { "SLICE" };
 
     Knob kStart, kLength, kTranspose, kVelocity, kGain;
     Knob kAttack, kHold, kDecay, kRelease;
     Knob kPitchAmt, kPitchDecay, kTone, kLowCut, kHighCut;
 
     Module mRec, mPlay, mAmp, mPitch;
-    juce::Rectangle<int> logoArea, rootBounds;
+    juce::Rectangle<int> logoArea;
     int lastMenuSource = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScrapeEditor)

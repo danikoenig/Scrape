@@ -1,3 +1,12 @@
+## Scrape 1.3.0
+
+- New SLICE mode (button in the header): cuts the trimmed part into slices, one slice per key, starting on C1 (like Ableton Simpler). Slices by transients (sensitivity) or in equal parts, every slice plays at its original pitch. The slice lines and key names show in the waveform. Off by default
+- The window can be resized (drag the corner or resize it in your DAW), the size is saved with the project
+- Bigger SCRAPE title
+- The root note: click it and pick a note and an octave in the popup. "Detect pitch" and "Reset to C3" are in the popup too
+- The player starts in MONO (new instances)
+- Browser sound: the plugin no longer assumes which two channels carry the page audio. It picks the stereo pair that has signal, and the status line shows the layout and the pair it uses, e.g. "[in: 20+2 ch, using 21/22]"
+
 ## Scrape 1.2.1
 
 - Recordings are normalised to -1 dBFS, so every take is as loud as the rest of your project (before: as quiet as the source, e.g. a loopback input)

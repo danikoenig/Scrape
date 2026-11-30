@@ -6,10 +6,9 @@ using namespace ShooterColours;
 
 namespace
 {
-    constexpr int windowW = 1280, windowH = 720;
+    constexpr int minW = 1100, minH = 700;
     constexpr int margin = 14;
     constexpr int headerH = 44;
-    constexpr int rightW = 458;
     const juce::Colour recRed { 0xffff4d5e };
 
     juce::String formatTime (double s)
@@ -187,11 +186,15 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     addAndMakeVisible (polyButton);
     polyAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, ParamIDs::poly, polyButton);
 
-    rootPill.setTooltip ("Root note: this key plays the sample at its original pitch. Click for the menu, double-click to type "
-                         "a note (e.g. F#2). Auto uses the detected pitch of the trimmed part.");
-    rootPill.onClick = [this] { showRootMenu(); };
-    rootPill.onDoubleClick = [this] { juce::PopupMenu::dismissAllActiveMenus(); showRootEditor(); };
+    rootPill.setTooltip ("Root note: this key plays the sample at its original pitch. Click to pick a note and an octave, "
+                         "or to let Scrape detect the pitch.");
+    rootPill.onClick = [this] { showRootPicker(); };
     addAndMakeVisible (rootPill);
+
+    sliceButton.getProperties().set ("fill", delayCol.toString());
+    sliceButton.setTooltip ("Slice mode: cut the trimmed part into slices and play one slice per key, starting on C1 (like Ableton Simpler).");
+    sliceButton.onClick = [this] { showSlicePanel(); };
+    addAndMakeVisible (sliceButton);
 
     reverseButton.getProperties().set ("style", "labelled");
     reverseButton.getProperties().set ("accent", accent.toString());
@@ -237,7 +240,9 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
         processor.setCaptureSource (CaptureSource::page);
     updateSourceLabel();
 
-    setSize (windowW, windowH);
+    setResizable (true, true);
+    setResizeLimits (minW, minH, 2600, 1500);
+    setSize (juce::jlimit (minW, 2600, processor.editorWidth), juce::jlimit (minH, 1500, processor.editorHeight));
     updateInfo();
     startTimerHz (30);
 }
@@ -269,12 +274,12 @@ void ScrapeEditor::paint (juce::Graphics& g)
         }
     }
     g.setColour (text);
-    g.setFont (juce::FontOptions (21.0f, juce::Font::bold));
-    g.drawText ("SCRAPE", logoArea.getX() + 40, logoArea.getY(), 100, logoArea.getHeight(), juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (32.0f, juce::Font::bold));
+    g.drawText ("SCRAPE", logoArea.getX() + 44, logoArea.getY(), 150, logoArea.getHeight(), juce::Justification::centredLeft);
     g.setColour (textDim);
     g.setFont (juce::FontOptions (11.0f));
     g.drawText (juce::String (juce::CharPointer_UTF8 ("by Dani Koenig  \xc2\xb7  v")) + JucePlugin_VersionString,
-                logoArea.getX() + 130, logoArea.getY() + 4, 170, logoArea.getHeight(), juce::Justification::centredLeft);
+                logoArea.getX() + 200, logoArea.getY() + 6, 190, logoArea.getHeight(), juce::Justification::centredLeft);
 
     for (auto* m : { &mRec, &mPlay, &mAmp, &mPitch })
     {
@@ -297,20 +302,24 @@ void ScrapeEditor::paint (juce::Graphics& g)
 void ScrapeEditor::resized()
 {
     frameOverlay.attach (*this, 0.0f);
+    processor.editorWidth = getWidth();
+    processor.editorHeight = getHeight();
     auto r = getLocalBounds().reduced (margin);
 
     // Header
     auto header = r.removeFromTop (headerH);
-    logoArea = header.removeFromLeft (310);
+    logoArea = header.removeFromLeft (400);
     chromaticButton.setBounds (header.removeFromRight (118).reduced (0, 7));
     header.removeFromRight (10);
     polyButton.setBounds (header.removeFromRight (96).reduced (0, 7));
     header.removeFromRight (10);
-    rootBounds = header.removeFromRight (200).reduced (0, 6);
-    rootPill.setBounds (rootBounds);
+    sliceButton.setBounds (header.removeFromRight (86).reduced (0, 7));
+    header.removeFromRight (10);
+    rootPill.setBounds (header.removeFromRight (200).reduced (0, 6));
     r.removeFromTop (10);
 
-    // Rechte Spalte
+    // Rechte Spalte: waechst mit dem Fenster, die Wellenform nimmt die Mehrhoehe
+    const int rightW = juce::jlimit (440, 680, 458 + (getWidth() - 1280) / 3);
     auto right = r.removeFromRight (rightW);
     r.removeFromRight (margin - 2);
     browser.setBounds (r);
@@ -335,7 +344,7 @@ void ScrapeEditor::resized()
     }
 
     right.removeFromTop (8);
-    waveform.setBounds (right.removeFromTop (140));
+    waveform.setBounds (right.removeFromTop (140 + juce::jmax (0, (getHeight() - 720) * 2 / 5)));
     right.removeFromTop (8);
 
     auto actions = right.removeFromTop (34);
@@ -394,6 +403,9 @@ void ScrapeEditor::timerCallback()
     sourceButton.setEnabled (! rec);
     clearButton.setEnabled (! rec && processor.hasSample());
     trimButton.setEnabled (! rec && processor.hasSample() && processor.isTrimmed());
+    if (! rec)
+        processor.updateSlices();
+    sliceButton.setToggleState (processor.isSliceOn(), juce::dontSendNotification);
 
     auto& recorder = processor.getRecorder();
     if (rec)
@@ -450,90 +462,248 @@ void ScrapeEditor::updateInfo()
 }
 
 //==============================================================================
-void ScrapeEditor::showRootMenu()
+namespace
 {
-    const auto det = processor.getDetectedPitch();
-    const int ov = processor.getRootOverride();
-    const bool hasSample = processor.hasSample();
-
-    juce::PopupMenu m;
-    m.addSectionHeader ("Root note (this key = original pitch)");
-    m.addItem (1, det.tonal ? (processor.isRootFromFileName() ? "Detect pitch (from file name: " : "Detect pitch (")
-                              + PitchDetector::noteName ((int) std::round (det.midi)) + ")"
-                            : juce::String (hasSample ? "Detect pitch (none found)" : "Detect pitch"), true, ov == rootAuto);
-    m.addItem (2, "C3 (default)", true, ov == rootNone);
-    m.addItem (3, "Type root note...  (or double-click)");
-    m.addSeparator();
-    for (int oct = -1; oct <= 6; ++oct)
+    // Popup zum Waehlen des Grundtons: Note (C..B) und Oktave
+    class RootPicker : public juce::Component
     {
-        juce::PopupMenu sub;
-        for (int n = 0; n < 12; ++n)
+    public:
+        explicit RootPicker (ScrapeProcessor& p) : processor (p)
         {
-            const int midi = (oct + 2) * 12 + n;
-            sub.addItem (100 + midi, PitchDetector::noteName (midi), true, ov == midi);
-        }
-        m.addSubMenu ("Octave " + juce::String (oct), sub, true, nullptr, ov >= (oct + 2) * 12 && ov < (oct + 3) * 12);
-    }
+            const int ov = processor.getRootOverride();
+            const float eff = processor.getEffectiveRoot();
+            int midi = ov >= 0 ? ov : (ov == rootNone || eff <= noPitch + 1.0f ? rootC3 : (int) std::round (eff));
+            note = ((midi % 12) + 12) % 12;
+            oct = midi / 12 - 2;
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rootPill),
-                     [safe = juce::Component::SafePointer<ScrapeEditor> (this)] (int res)
-                     {
-                         if (safe == nullptr || res == 0) return;
-                         auto& self = *safe;
-                         if (res == 1)        self.processor.setRootOverride (rootAuto);
-                         else if (res == 2)   self.processor.setRootOverride (rootNone);
-                         else if (res == 3)   self.showRootEditor();
-                         else if (res >= 100) self.processor.setRootOverride (res - 100);
-                     });
+            static const char* names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            for (int i = 0; i < 12; ++i)
+            {
+                auto& b = noteButtons[i];
+                b.setButtonText (names[i]);
+                b.getProperties().set ("fill", accent.toString());
+                b.onClick = [this, i] { note = i; apply(); };
+                addAndMakeVisible (b);
+            }
+            for (auto* b : { &octDown, &octUp })
+                addAndMakeVisible (*b);
+            octDown.onClick = [this] { oct = juce::jmax (-2, oct - 1); apply(); };
+            octUp.onClick   = [this] { oct = juce::jmin (8, oct + 1);  apply(); };
+            octLabel.setJustificationType (juce::Justification::centred);
+            octLabel.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            octLabel.setColour (juce::Label::textColourId, text);
+            addAndMakeVisible (octLabel);
+
+            detectButton.setTooltip ("Use the pitch found in the trimmed part");
+            detectButton.onClick = [this] { processor.setRootOverride (rootAuto); refresh(); };
+            resetButton.setTooltip ("Back to the default: C3 plays the original pitch");
+            resetButton.onClick = [this] { note = 0; oct = 3; processor.setRootOverride (rootNone); refresh(); };
+            addAndMakeVisible (detectButton);
+            addAndMakeVisible (resetButton);
+
+            setSize (300, 160);
+            refresh();
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (card);
+            g.setColour (textDim);
+            g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            g.drawText ("ROOT NOTE: THIS KEY PLAYS THE ORIGINAL PITCH", 12, 6, getWidth() - 24, 14, juce::Justification::centredLeft);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (12, 0);
+            r.removeFromTop (26);
+            for (int row = 0; row < 2; ++row)
+            {
+                auto line = r.removeFromTop (28);
+                const int w = line.getWidth() / 6;
+                for (int i = 0; i < 6; ++i)
+                    noteButtons[row * 6 + i].setBounds (line.removeFromLeft (w).reduced (2));
+                r.removeFromTop (2);
+            }
+            r.removeFromTop (6);
+            auto oc = r.removeFromTop (28);
+            octDown.setBounds (oc.removeFromLeft (44).reduced (2));
+            octUp.setBounds (oc.removeFromRight (44).reduced (2));
+            octLabel.setBounds (oc);
+            r.removeFromTop (8);
+            auto bottom = r.removeFromTop (26);
+            detectButton.setBounds (bottom.removeFromLeft (bottom.getWidth() / 2).reduced (2, 0));
+            resetButton.setBounds (bottom.reduced (2, 0));
+        }
+
+    private:
+        void apply()
+        {
+            processor.setRootOverride (juce::jlimit (0, 127, (oct + 2) * 12 + note));
+            refresh();
+        }
+
+        void refresh()
+        {
+            const bool manual = processor.getRootOverride() >= 0;
+            for (int i = 0; i < 12; ++i)
+                noteButtons[i].setToggleState (manual && i == note, juce::dontSendNotification);
+            octLabel.setText ("Octave " + juce::String (oct) + (manual ? "   =   " + PitchDetector::noteName ((oct + 2) * 12 + note) : juce::String()),
+                              juce::dontSendNotification);
+        }
+
+        ScrapeProcessor& processor;
+        juce::TextButton noteButtons[12];
+        juce::TextButton octDown { "-" }, octUp { "+" };
+        juce::TextButton detectButton { "DETECT PITCH" }, resetButton { "RESET TO C3" };
+        juce::Label octLabel;
+        int note = 0, oct = 3;
+    };
+
+    // Popup fuer den Slice-Mode
+    class SlicePanel : public juce::Component
+    {
+    public:
+        explicit SlicePanel (ScrapeProcessor& p) : processor (p)
+        {
+            for (auto* b : { &onButton, &transientButton, &equalButton })
+            {
+                b->getProperties().set ("fill", delayCol.toString());
+                addAndMakeVisible (*b);
+            }
+            onButton.onClick = [this] { processor.setSliceOn (! processor.isSliceOn()); refresh(); };
+            transientButton.onClick = [this] { processor.setSliceType (0); refresh(); };
+            equalButton.onClick     = [this] { processor.setSliceType (1); refresh(); };
+
+            amount.setSliderStyle (juce::Slider::LinearHorizontal);
+            amount.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 22);
+            amount.setColour (juce::Slider::trackColourId, delayCol);
+            amount.setColour (juce::Slider::thumbColourId, text);
+            amount.setColour (juce::Slider::backgroundColourId, knobTrack);
+            amount.setColour (juce::Slider::textBoxTextColourId, text);
+            amount.setColour (juce::Slider::textBoxOutlineColourId, cardBorder);
+            amount.onValueChange = [this]
+            {
+                if (processor.getSliceType() == 0) processor.setSliceSens ((float) amount.getValue() / 100.0f);
+                else                               processor.setSliceCount ((int) amount.getValue());
+                refresh (false);
+            };
+            addAndMakeVisible (amount);
+
+            amountLabel.setColour (juce::Label::textColourId, textDim);
+            amountLabel.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            addAndMakeVisible (amountLabel);
+
+            keyLabel.setJustificationType (juce::Justification::centred);
+            keyLabel.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            keyLabel.setColour (juce::Label::textColourId, text);
+            addAndMakeVisible (keyLabel);
+            keyTitle.setColour (juce::Label::textColourId, textDim);
+            keyTitle.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            addAndMakeVisible (keyTitle);
+            const int steps[4] = { -12, -1, 1, 12 };
+            const char* names[4] = { "<<", "<", ">", ">>" };
+            for (int i = 0; i < 4; ++i)
+            {
+                keyButtons[i].setButtonText (names[i]);
+                const int d = steps[i];
+                keyButtons[i].onClick = [this, d] { processor.setSliceFirstKey (processor.getSliceFirstKey() + d); refresh (false); };
+                addAndMakeVisible (keyButtons[i]);
+            }
+
+            info.setJustificationType (juce::Justification::topLeft);
+            info.setFont (juce::FontOptions (11.0f));
+            info.setColour (juce::Label::textColourId, textDim);
+            addAndMakeVisible (info);
+
+            setSize (330, 214);
+            refresh();
+        }
+
+        void paint (juce::Graphics& g) override { g.fillAll (card); }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (12, 10);
+            onButton.setBounds (r.removeFromTop (28));
+            r.removeFromTop (8);
+            auto t = r.removeFromTop (26);
+            transientButton.setBounds (t.removeFromLeft (t.getWidth() / 2).reduced (0, 0).withTrimmedRight (3));
+            equalButton.setBounds (t.withTrimmedLeft (3));
+            r.removeFromTop (10);
+            amountLabel.setBounds (r.removeFromTop (14));
+            amount.setBounds (r.removeFromTop (24));
+            r.removeFromTop (10);
+            keyTitle.setBounds (r.removeFromTop (14));
+            auto k = r.removeFromTop (26);
+            keyButtons[0].setBounds (k.removeFromLeft (40).reduced (2, 0));
+            keyButtons[1].setBounds (k.removeFromLeft (40).reduced (2, 0));
+            keyButtons[3].setBounds (k.removeFromRight (40).reduced (2, 0));
+            keyButtons[2].setBounds (k.removeFromRight (40).reduced (2, 0));
+            keyLabel.setBounds (k);
+            r.removeFromTop (8);
+            info.setBounds (r);
+        }
+
+    private:
+        void refresh (bool updateSlider = true)
+        {
+            const bool on = processor.isSliceOn();
+            const int type = processor.getSliceType();
+            onButton.setButtonText (on ? "SLICE MODE: ON" : "SLICE MODE: OFF");
+            onButton.setToggleState (on, juce::dontSendNotification);
+            transientButton.setToggleState (type == 0, juce::dontSendNotification);
+            equalButton.setToggleState (type == 1, juce::dontSendNotification);
+
+            if (updateSlider)
+            {
+                if (type == 0)
+                {
+                    amountLabel.setText ("SENSITIVITY  (more slices with higher values)", juce::dontSendNotification);
+                    amount.setRange (0.0, 100.0, 1.0);
+                    amount.setTextValueSuffix (" %");
+                    amount.setValue (processor.getSliceSens() * 100.0f, juce::dontSendNotification);
+                }
+                else
+                {
+                    amountLabel.setText ("NUMBER OF SLICES", juce::dontSendNotification);
+                    amount.setRange (2.0, (double) Slicer::maxSlices, 1.0);
+                    amount.setTextValueSuffix ("");
+                    amount.setValue (processor.getSliceCount(), juce::dontSendNotification);
+                }
+            }
+
+            const int first = processor.getSliceFirstKey();
+            keyTitle.setText ("FIRST SLICE ON KEY", juce::dontSendNotification);
+            keyLabel.setText (PitchDetector::noteName (first), juce::dontSendNotification);
+
+            const int num = processor.getNumSlices();
+            if (! on)
+                info.setText ("Off: the keys play the sample chromatically.", juce::dontSendNotification);
+            else if (num <= 0)
+                info.setText ("Record or load a sample first.", juce::dontSendNotification);
+            else
+                info.setText (juce::String (num) + (num == 1 ? " slice" : " slices") + ", keys " + PitchDetector::noteName (first) + " to "
+                              + PitchDetector::noteName (first + num - 1) + ". Every slice plays at its original pitch. "
+                              "The S and E markers decide which part is sliced.", juce::dontSendNotification);
+        }
+
+        ScrapeProcessor& processor;
+        juce::TextButton onButton, transientButton { "TRANSIENTS" }, equalButton { "EQUAL PARTS" };
+        juce::Slider amount;
+        juce::Label amountLabel, keyLabel, keyTitle, info;
+        juce::TextButton keyButtons[4];
+    };
 }
 
-void ScrapeEditor::showRootEditor()
+void ScrapeEditor::showRootPicker()
 {
-    if (rootEditor == nullptr)
-    {
-        rootEditor = std::make_unique<juce::TextEditor>();
-        rootEditor->setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        rootEditor->setColour (juce::TextEditor::backgroundColourId, inset);
-        rootEditor->setColour (juce::TextEditor::textColourId, text);
-        rootEditor->setColour (juce::TextEditor::outlineColourId, accent2);
-        rootEditor->setColour (juce::TextEditor::focusedOutlineColourId, accent2);
-        rootEditor->setJustification (juce::Justification::centredLeft);
-        rootEditor->setIndents (8, 4);
-        rootEditor->setTextToShowWhenEmpty ("e.g. F#2, Eb1, auto", textDim);
-        rootEditor->onReturnKey = [this] { applyRootText(); };
-        rootEditor->onEscapeKey = [this] { rootEditor->setVisible (false); };
-        rootEditor->onFocusLost = [this] { rootEditor->setVisible (false); };
-        addChildComponent (*rootEditor);
-    }
-    const float root = processor.getEffectiveRoot();
-    rootEditor->setText (root > noPitch + 1.0f ? PitchDetector::noteName ((int) std::round (root)) : juce::String(),
-                         juce::dontSendNotification);
-    rootEditor->setBounds (rootBounds);
-    rootEditor->setVisible (true);
-    rootEditor->grabKeyboardFocus();
-    rootEditor->selectAll();
+    juce::CallOutBox::launchAsynchronously (std::make_unique<RootPicker> (processor), rootPill.getBounds(), this);
 }
 
-void ScrapeEditor::applyRootText()
+void ScrapeEditor::showSlicePanel()
 {
-    const auto t = rootEditor->getText().trim().toLowerCase();
-    if (t == "auto" || t.isEmpty())
-        processor.setRootOverride (rootAuto);
-    else if (t == "off" || t == "-" || t == "none" || t == "default")
-        processor.setRootOverride (rootNone);
-    else
-    {
-        const int midi = PitchDetector::parseNoteName (t);
-        if (midi < 0)
-        {
-            rootEditor->setColour (juce::TextEditor::outlineColourId, clip);   // ungueltig
-            rootEditor->repaint();
-            return;
-        }
-        processor.setRootOverride (midi);
-    }
-    rootEditor->setColour (juce::TextEditor::outlineColourId, accent2);
-    rootEditor->setVisible (false);
+    juce::CallOutBox::launchAsynchronously (std::make_unique<SlicePanel> (processor), sliceButton.getBounds(), this);
 }
 
 //==============================================================================
