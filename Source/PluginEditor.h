@@ -162,6 +162,8 @@ public:
     explicit ScrapeEditor (ScrapeProcessor&);
     ~ScrapeEditor() override;
 
+    bool keyPressed (const juce::KeyPress&) override;
+
     void paint (juce::Graphics&) override;
     void resized() override;
 

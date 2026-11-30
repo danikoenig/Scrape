@@ -172,6 +172,10 @@ public:
         if (sliceOn.load() && sel >= 0 && sel < sliceNum.load()) previewSliceReq = sel;
         else                                                     previewRequested = true;
     }
+    void  stopPlayback()                  { stopRequested = true; }
+    bool  isSounding() const              { return playPosition.load() >= 0.0f; }
+    // Naechster steigender Nulldurchgang (neg -> pos) um pos, sonst pos selbst (Mono-Mix)
+    int   snapToZeroCrossing (int pos, int radius) const;
     float getPlayPosition() const         { return playPosition.load(); }
     float getOutputPeak() const           { return outputPeak.load(); }
 
@@ -238,6 +242,7 @@ private:
     std::atomic<float> playPosition { -1.0f };
     std::atomic<float> outputPeak { 0.0f };
     std::atomic<bool>  previewRequested { false };
+    std::atomic<bool>  stopRequested { false };
     std::atomic<int>   loadedNumSamples { 0 };
     std::atomic<double> loadedSampleRate { 44100.0 };
     std::atomic<int>   rootOverride { rootNone };   // Standard: C3, Tonerkennung nur auf Wunsch

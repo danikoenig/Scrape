@@ -49,7 +49,7 @@ private:
     ScrapeProcessor& processor;
     WaveformPeaks peaks, live;
     bool recording = false;
-    juce::Path waveCache;
+    juce::Path waveCache, waveStroke;
     float waveScale = 1.0f;
     Drag dragging = Drag::none;
     bool dragHover = false;

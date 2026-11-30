@@ -1,3 +1,10 @@
+## Scrape 1.7.0
+
+- Start and end markers snap to the next rising zero crossing while you drag them, so loops and cuts do not click (hold Shift to place them freely)
+- Zoomed in far enough, the waveform shows the real sample values as a fine curve with a dot per sample
+- Space bar starts and stops the preview (click into the plugin window once so it gets the keyboard focus; depends on the host)
+- With LOOP on, pressing PLAY while the loop runs now stops it (before it only retriggered)
+
 ## Scrape 1.6.0
 
 - Zoom in the waveform: Command + mouse wheel zooms at the mouse position (pinch on a trackpad works too). Down to a few milliseconds, so start / end and slice markers can be set precisely

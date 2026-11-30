@@ -184,7 +184,14 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     // Aktionen
     playButton.setTooltip ("Play the sample at its original pitch");
     playButton.getProperties().set ("block", true);
-    playButton.onClick = [this] { processor.triggerPreview(); };
+    playButton.onClick = [this]
+    {
+        // Mit Loop laeuft die Vorschau endlos: erneutes Druecken stoppt sie
+        if (processor.apvts.getRawParameterValue (ParamIDs::loop)->load() > 0.5f && processor.isSounding())
+            processor.stopPlayback();
+        else
+            processor.triggerPreview();
+    };
     addAndMakeVisible (playButton);
 
     normalizeButton.getProperties().set ("style", "labelled");
@@ -276,6 +283,7 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
         processor.setCaptureSource (CaptureSource::page);
     updateSourceLabel();
 
+    setWantsKeyboardFocus (true);
     setResizable (true, true);
     setResizeLimits (minW, minH, 2600, 1500);
     setSize (juce::jlimit (minW, 2600, processor.editorWidth), juce::jlimit (minH, 1500, processor.editorHeight));
@@ -419,6 +427,20 @@ void ScrapeEditor::resized()
 }
 
 //==============================================================================
+bool ScrapeEditor::keyPressed (const juce::KeyPress& k)
+{
+    // Leertaste: Vorschau starten / stoppen (mit Loop sonst nicht zu beenden)
+    if (k == juce::KeyPress::spaceKey && processor.hasSample())
+    {
+        if (processor.isSounding())
+            processor.stopPlayback();
+        else
+            processor.triggerPreview();
+        return true;
+    }
+    return false;
+}
+
 bool ScrapeEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)

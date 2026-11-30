@@ -320,6 +320,31 @@ WaveformPeaks ScrapeProcessor::getPeaks() const
     return peaks;
 }
 
+int ScrapeProcessor::snapToZeroCrossing (int pos, int radius) const
+{
+    const juce::SpinLock::ScopedLockType sl (sampleLock);
+    if (currentSample == nullptr)
+        return pos;
+    const auto& b = currentSample->buffer;
+    const int n = b.getNumSamples(), nch = b.getNumChannels();
+    auto mix = [&] (int k)
+    {
+        k = juce::jlimit (0, n - 1, k);
+        float v = 0.0f;
+        for (int ch = 0; ch < nch; ++ch)
+            v += b.getSample (ch, k);
+        return v / (float) juce::jmax (1, nch);
+    };
+    auto rising = [&] (int k) { return k > 0 && k < n && mix (k - 1) < 0.0f && mix (k) >= 0.0f; };
+    pos = juce::jlimit (0, n - 1, pos);
+    for (int d = 0; d <= radius; ++d)
+    {
+        if (rising (pos + d)) return pos + d;
+        if (d > 0 && rising (pos - d)) return pos - d;
+    }
+    return pos;
+}
+
 WaveformPeaks ScrapeProcessor::getPeaksRange (int s0, int s1, int bins) const
 {
     WaveformPeaks p;
@@ -335,6 +360,20 @@ WaveformPeaks ScrapeProcessor::getPeaksRange (int s0, int s1, int bins) const
     p.maxs.assign ((size_t) bins, 0.0f);
     p.numSourceSamples = n;
     p.sampleRate = currentSample->sampleRate;
+    if (bins >= s1 - s0)
+    {
+        // Stark gezoomt: echte Sample-Werte (Mono-Mix), damit die Kurve fein bleibt
+        p.perSample = true;
+        for (int i = 0; i < bins; ++i)
+        {
+            float v = 0.0f;
+            for (int ch = 0; ch < b.getNumChannels(); ++ch)
+                v += b.getSample (ch, s0 + i);
+            v /= (float) juce::jmax (1, b.getNumChannels());
+            p.mins[(size_t) i] = p.maxs[(size_t) i] = v;
+        }
+        return p;
+    }
     for (int i = 0; i < bins; ++i)
     {
         const int a = s0 + (int) ((juce::int64) i * (s1 - s0) / bins);
@@ -1073,6 +1112,11 @@ void ScrapeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     {
         const juce::SpinLock::ScopedTryLockType tl (sampleLock);
         const SampleData* s = tl.isLocked() ? currentSample.get() : nullptr;
+
+        if (stopRequested.exchange (false))
+            for (auto& v : voices)
+                if (v.active)
+                    v.fadeStep = 1.0f / (float) (currentSampleRate * chokeFadeMs / 1000.0);
 
         if (previewRequested.exchange (false) && s != nullptr)
             startVoice (-1, 100, s);

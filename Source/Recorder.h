@@ -11,6 +11,7 @@ struct WaveformPeaks
 {
     std::vector<float> mins, maxs;
     int numSourceSamples = 0;
+    bool perSample = false;      // Zoom: ein Wert pro Sample (mins == maxs)
     double sampleRate = 44100.0;
     juce::String name;
     bool isEmpty() const { return mins.empty(); }

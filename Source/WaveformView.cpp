@@ -209,7 +209,7 @@ void WaveformView::paint (juce::Graphics& g)
             if (visSec / s <= 12.0) { step = s; break; }
 
         g.setFont (juce::FontOptions (9.5f));
-        const int decimals = step < 0.01 ? 3 : (step < 0.1 ? 2 : 1);
+        const int decimals = step < 0.001 ? 4 : (step < 0.01 ? 3 : (step < 0.1 ? 2 : 1));
         for (auto k = (juce::int64) std::ceil (visStart / step - 1.0e-9); (double) k * step <= visStart + visSec + 1.0e-9; ++k)
         {
             const double t = (double) k * step;
@@ -235,12 +235,34 @@ void WaveformView::paint (juce::Graphics& g)
         const float h = a.getHeight() * 0.5f;
         juce::Path top;
         top.startNewSubPath (a.getX(), mid);
+        if (dp.perSample)
+        {
+            // Kurve durch die einzelnen Sample-Werte, Flaeche bis zur Mittellinie
+            for (int i = 0; i < n; ++i)
+                top.lineTo (a.getX() + a.getWidth() * (float) i / (float) juce::jmax (1, n - 1), mid - dp.maxs[(size_t) i] * waveScale * h);
+            top.lineTo (a.getRight(), mid);
+            top.closeSubPath();
+            waveCache = top;
+            waveStroke = {};
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = a.getX() + a.getWidth() * (float) i / (float) juce::jmax (1, n - 1);
+                const float y = mid - dp.maxs[(size_t) i] * waveScale * h;
+                if (i == 0) waveStroke.startNewSubPath (x, y); else waveStroke.lineTo (x, y);
+                if (a.getWidth() / (float) juce::jmax (1, n - 1) > 7.0f)
+                    waveStroke.addEllipse (x - 2.0f, y - 2.0f, 4.0f, 4.0f);
+            }
+        }
+        else
+        {
+        waveStroke = {};
         for (int i = 0; i < n; ++i)
             top.lineTo (a.getX() + a.getWidth() * (float) i / (float) juce::jmax (1, n - 1), mid - dp.maxs[(size_t) i] * waveScale * h);
         for (int i = n - 1; i >= 0; --i)
             top.lineTo (a.getX() + a.getWidth() * (float) i / (float) juce::jmax (1, n - 1), mid - dp.mins[(size_t) i] * waveScale * h);
         top.closeSubPath();
         waveCache = top;
+        }
     }
 
     {
@@ -256,6 +278,14 @@ void WaveformView::paint (juce::Graphics& g)
         g.excludeClipRegion (juce::Rectangle<float> (xs, a.getY() - 30.0f, xe - xs, a.getHeight() + 60.0f).toNearestInt());
         g.setColour (waveDim);
         g.fillPath (waveCache);
+    }
+
+    if (! waveStroke.isEmpty() && ! recording)
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (juce::Rectangle<float> (xs, a.getY(), xe - xs, a.getHeight()).toNearestInt());
+        g.setColour (accent2);
+        g.strokePath (waveStroke, juce::PathStrokeType (1.6f));
     }
 
     g.setColour (juce::Colours::white.withAlpha (0.08f));
@@ -446,7 +476,16 @@ void WaveformView::mouseDrag (const juce::MouseEvent& e)
         return;
     }
 
-    const float f = fracForX ((float) e.x);
+    float f = fracForX ((float) e.x);
+    if (! e.mods.isShiftDown() && peaks.numSourceSamples > 0)
+    {
+        // Auf den naechsten Nulldurchgang einrasten (Shift = frei), damit es nicht klickt
+        const float total = (float) peaks.numSourceSamples;
+        const double sr = juce::jmax (1.0, peaks.sampleRate);
+        const float pixelSamples = viewSpan * total / juce::jmax (1.0f, waveArea().getWidth());
+        const int radius = (int) juce::jlimit (sr * 0.005, sr * 0.02, (double) pixelSamples * 1.5);
+        f = (float) processor.snapToZeroCrossing ((int) (f * total), radius) / total;
+    }
     const float end = endFrac();
 
     if (dragging == Drag::start)
