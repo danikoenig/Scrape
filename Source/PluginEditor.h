@@ -109,7 +109,7 @@ private:
     DragPill dragPill;
 
     // Header
-    juce::TextButton clearButton { "CLEAR" };
+    juce::TextButton clearButton { "CLEAR" }, trimButton { "TRIM" };
     juce::ToggleButton chromaticButton, polyButton, reverseButton { "REVERSE" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chromaticAtt, polyAtt, reverseAtt;
     RootPill rootPill;

@@ -1,3 +1,8 @@
+## Scrape 1.1.2
+
+- Fixed: TAP recordings were left-channel only. Both channels are recorded now
+- New TRIM button next to CLEAR: cuts the sample to the part between S and E for good (saves a new WAV, the original stays)
+
 ## Scrape 1.1.1
 
 - CLAP added (Bitwig, Reaper ...), next to VST3 and AU

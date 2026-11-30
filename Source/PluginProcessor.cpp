@@ -223,6 +223,43 @@ bool ScrapeProcessor::loadSample (const juce::File& file, bool resetTrim)
     return true;
 }
 
+bool ScrapeProcessor::isTrimmed() const
+{
+    return param (pStart) > 0.0005f || param (pLength) < 0.9995f;
+}
+
+void ScrapeProcessor::trimToRegion()
+{
+    if (capturing || ! hasSample() || ! isTrimmed())
+        return;
+
+    juce::AudioBuffer<float> region;
+    double sr = 44100.0;
+    juce::String name = "Scrape";
+    {
+        const juce::SpinLock::ScopedLockType sl (sampleLock);
+        if (currentSample == nullptr)
+            return;
+        const auto& b = currentSample->buffer;
+        sr = currentSample->sampleRate;
+        name = juce::File (currentSample->name).getFileNameWithoutExtension();
+        const int n = b.getNumSamples();
+        const double s = (double) param (pStart) * n;
+        const int i0 = juce::jlimit (0, n - 1, (int) s);
+        const int i1 = juce::jlimit (i0 + 1, n, (int) (s + (double) param (pLength) * (n - s)));
+        region.setSize (b.getNumChannels(), i1 - i0);
+        for (int ch = 0; ch < region.getNumChannels(); ++ch)
+            region.copyFrom (ch, 0, b, ch, i0, i1 - i0);
+    }
+
+    // Aus "Scrape_..._trim" wird kein "_trim_trim"
+    if (name.endsWith ("_trim"))
+        name = name.dropLastCharacters (5);
+    const auto file = writeWav (region, sr, getRecordingsFolder(), name + "_trim");
+    if (file.existsAsFile() && loadSample (file, true))
+        resultStatus = "Trimmed to " + juce::String ((double) region.getNumSamples() / sr, 2) + " s";
+}
+
 void ScrapeProcessor::clearSample()
 {
     if (capturing)

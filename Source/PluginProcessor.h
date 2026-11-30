@@ -90,6 +90,8 @@ public:
     WaveformPeaks getPeaks() const;
     juce::File getLoadedFile() const      { const juce::ScopedLock sl (peaksLock); return loadedFile; }
     void clearSample();
+    void trimToRegion();          // schneidet das Sample dauerhaft auf Start/Length zu
+    bool isTrimmed() const;       // true, wenn Start/Length den ganzen Take umfassen
     bool hasSample() const                { return loadedNumSamples.load() > 0; }
     double getSampleSeconds() const       { return loadedNumSamples.load() / juce::jmax (1.0, loadedSampleRate.load()); }
     // Laenge des gewaehlten Ausschnitts in Sekunden

@@ -262,8 +262,6 @@ struct ProcessTap::Impl : private juce::Timer
             return false;
         }
 
-        const bool interleaved = ! (fmt.mFormatFlags & kAudioFormatFlagIsNonInterleaved);
-        const UInt32 channels = fmt.mChannelsPerFrame;
         const double rate = fmt.mSampleRate;
         auto* self = this;
 
@@ -273,10 +271,11 @@ struct ProcessTap::Impl : private juce::Timer
                 if (in == nullptr || in->mNumberBuffers == 0 || self->callback == nullptr)
                     return;
 
-                if (interleaved)
+                // Aufbau der Puffer entscheidet, nicht die Formatflags des Taps: Aggregate Devices
+                // liefern meist einen verschachtelten Puffer mit 2 Kanaelen.
+                if (in->mNumberBuffers == 1 && in->mBuffers[0].mNumberChannels >= 2)
                 {
                     const auto& b = in->mBuffers[0];
-                    const UInt32 ch = juce::jmax ((UInt32) 1, juce::jmin (b.mNumberChannels, channels));
                     const auto* d = static_cast<const float*> (b.mData);
                     const int frames = (int) (b.mDataByteSize / (sizeof (float) * b.mNumberChannels));
                     for (int done = 0; done < frames;)
@@ -286,7 +285,7 @@ struct ProcessTap::Impl : private juce::Timer
                         {
                             const float* f = d + (size_t) (done + i) * b.mNumberChannels;
                             self->scratchL[(size_t) i] = f[0];
-                            self->scratchR[(size_t) i] = ch > 1 ? f[1] : f[0];
+                            self->scratchR[(size_t) i] = f[1];
                         }
                         self->callback (self->scratchL.data(), self->scratchR.data(), n, rate);
                         done += n;

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Scrape VERSION 1.1.1)
+project(Scrape VERSION 1.1.2)
 
 if(APPLE)
     enable_language(OBJCXX)

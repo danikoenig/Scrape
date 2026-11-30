@@ -164,6 +164,9 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     clearButton.setTooltip ("Remove the sample and start over. The recorded WAV stays in ~/Music/Scrape.");
     clearButton.onClick = [this] { processor.clearSample(); };
     addAndMakeVisible (clearButton);
+    trimButton.setTooltip ("Cut the sample to the part between S and E for good. Saves a new WAV, the original stays.");
+    trimButton.onClick = [this] { processor.trimToRegion(); };
+    addAndMakeVisible (trimButton);
 
     // Aktionen
     playButton.setTooltip ("Play the sample at its original pitch");
@@ -334,7 +337,10 @@ void ScrapeEditor::resized()
         auto side = c.removeFromRight (112);
         sourceButton.setBounds (side.removeFromTop (26));
         side.removeFromTop (8);
-        clearButton.setBounds (side.removeFromTop (26));
+        auto row = side.removeFromTop (26);
+        clearButton.setBounds (row.removeFromLeft (52));
+        row.removeFromLeft (8);
+        trimButton.setBounds (row);
         auto top = c.removeFromTop (34);
         timeLabel.setBounds (top);
         levelBar.setBounds (c.removeFromTop (8).reduced (0, 0).withWidth (juce::jmin (c.getWidth(), 200)));
@@ -401,6 +407,7 @@ void ScrapeEditor::timerCallback()
     waveform.setRecording (rec);
     sourceButton.setEnabled (ProcessTap::isSupported() && ! rec);
     clearButton.setEnabled (! rec && processor.hasSample());
+    trimButton.setEnabled (! rec && processor.hasSample() && processor.isTrimmed());
 
     auto& recorder = processor.getRecorder();
     if (rec)
