@@ -149,7 +149,7 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
 
     // Aufnahme
     recButton.setClickingTogglesState (false);
-    recButton.setTooltip ("Record the sound of the page. Press again to stop: the take lands in the editor below.");
+    recButton.setTooltip ("Record the sound of the page. Press again to stop: the take lands in the editor below and the page is paused.");
     recButton.onClick = [this]
     {
         if (processor.isRecording()) processor.stopRecording();
@@ -253,7 +253,7 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     kPitchAmt.slider.getProperties().set ("bipolar", true);
     kDecay.slider.setTooltip ("Off = the sample plays to the end of the trimmed part");
     kRelease.slider.setTooltip ("Off = one-shot: the sample plays to the end even after you let go of the key");
-    kHold.slider.setTooltip ("How long the sample stays at full level before Decay starts");
+    kHold.slider.setTooltip ("How long the sample stays at full level before Decay starts. Works only when Decay is set (Decay Off = no fade out).");
 
     mRec   = { "RECORD",        recRed, {} };
     mPlay  = { "PLAYBACK",      accent, {} };
@@ -433,6 +433,17 @@ void ScrapeEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 void ScrapeEditor::timerCallback()
 {
     const bool rec = processor.isRecording();
+    // Aufnahme beendet: die Seite anhalten, damit man gleich mit dem Sample arbeiten kann
+    if (wasRecording && ! rec)
+        browser.pauseMedia();
+    wasRecording = rec;
+
+    // Hold wirkt nur, wenn Decay eingestellt ist: sonst abgedunkelt
+    {
+        const bool decayOn = processor.apvts.getRawParameterValue (ParamIDs::decay)->load() < decayOffValue - 0.5f;
+        kHold.slider.setAlpha (decayOn ? 1.0f : 0.4f);
+        kHold.label.setAlpha (decayOn ? 1.0f : 0.4f);
+    }
     recButton.setToggleState (rec, juce::dontSendNotification);
     recButton.repaint();
     waveform.setRecording (rec);

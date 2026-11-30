@@ -148,6 +148,12 @@ void BrowserPanel::armPage (bool on)
         view->evaluateJavascript (juce::String ("window.__scrape && window.__scrape.arm(") + (on ? "true" : "false") + ");");
 }
 
+void BrowserPanel::pauseMedia()
+{
+    if (view != nullptr)
+        view->evaluateJavascript ("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});");
+}
+
 void BrowserPanel::onAudioEvent (const juce::var& v)
 {
     if (! processor.isRecording() || processor.getCaptureSource() != CaptureSource::page)

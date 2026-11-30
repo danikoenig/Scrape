@@ -16,6 +16,7 @@ public:
     void paint (juce::Graphics&) override;
 
     void armPage (bool on);
+    void pauseMedia();      // haelt Video und Audio der Seite an
     void goTo (const juce::String& urlOrSearch);
     juce::String getCurrentUrl() const { return currentUrl; }
 

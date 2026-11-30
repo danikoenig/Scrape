@@ -2,6 +2,8 @@
 
 - Clearer source menu: "From the browser" (Browser sound, direct) and "From an audio input" (loopback, line-in, interface; loopback devices first)
 - If the browser sound stays silent, the status line suggests picking an audio input with a loopback
+- Stopping a recording also pauses the video / audio in the browser, so you can work on the take right away (press play on the page to continue)
+- The Hold knob is dimmed while Decay is Off, because Hold only works together with Decay
 
 ## Scrape 1.3.4
 

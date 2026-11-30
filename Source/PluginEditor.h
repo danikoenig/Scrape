@@ -210,6 +210,7 @@ private:
 
     Knob kStart, kLength, kTranspose, kVelocity, kGain;
     Knob kAttack, kHold, kDecay, kRelease;
+    bool wasRecording = false;
     Knob kPitchAmt, kPitchDecay, kTone, kLowCut, kHighCut;
 
     Module mRec, mPlay, mAmp, mPitch;
