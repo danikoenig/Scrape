@@ -11,5 +11,4 @@ Requirements: Apple Silicon Mac (M1 or newer), macOS 11 or newer.
 
 Installiert Scrape als VST3 und als Audio Unit (für Logic Pro und GarageBand).
 
-The Standalone app is a separate download.
 On first recording macOS asks for permission to record system audio.

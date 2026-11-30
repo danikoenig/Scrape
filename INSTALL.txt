@@ -21,7 +21,7 @@ INSTALL
 FIRST RECORDING
 - TAP: macOS asks for permission to record system audio. Allow it.
   If you use a DAW and nothing is recorded, check System Settings > Privacy & Security >
-  Screen & System Audio Recording and allow your DAW, or use the Standalone app.
+  Screen & System Audio Recording and allow your DAW.
 - PAGE: no permission needed.
 
 Recordings: ~/Music/Scrape. Dragged WAV files: ~/Music/Scrape/Export.
@@ -43,7 +43,7 @@ INSTALLATION
 ERSTE AUFNAHME
 - TAP: macOS fragt nach der Erlaubnis, Systemton aufzunehmen. Erlauben.
   Wird in der DAW nichts aufgenommen: Systemeinstellungen > Datenschutz & Sicherheit >
-  Bildschirm- & Systemaudioaufnahme, dort die DAW erlauben, oder die Standalone-App nutzen.
+  Bildschirm- & Systemaudioaufnahme, dort die DAW erlauben.
 - PAGE: keine Erlaubnis nötig.
 
 Aufnahmen: ~/Music/Scrape. Gezogene WAV-Dateien: ~/Music/Scrape/Export.

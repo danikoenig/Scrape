@@ -1,5 +1,5 @@
 #!/bin/bash
-# Scrape Uninstaller: entfernt VST3, Audio Unit und Standalone-App, auch aus den Benutzer-Ordnern.
+# Scrape Uninstaller: entfernt VST3 und Audio Unit, auch aus den Benutzer-Ordnern.
 # Projekte, Presets und Einstellungen bleiben erhalten.
 NAME="Scrape"
 ID="ch.danikoenig.scrape"

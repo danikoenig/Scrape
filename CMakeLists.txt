@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Scrape VERSION 1.0.0)
+project(Scrape VERSION 1.1.0)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -27,7 +27,7 @@ juce_add_plugin(Scrape
     BUNDLE_ID "ch.danikoenig.scrape"
     PLUGIN_MANUFACTURER_CODE Dkng
     PLUGIN_CODE Scr1
-    FORMATS VST3 AU Standalone
+    FORMATS VST3 AU
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     PRODUCT_NAME "Scrape"
     IS_SYNTH TRUE

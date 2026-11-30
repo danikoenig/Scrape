@@ -2,7 +2,7 @@
 
 A browser inside a plugin, built for fast sampling. Browse any website, press REC, trim the take, play it chromatically, or drag it out as a WAV into your DAW or Finder.
 
-by Dani Koenig. Formats: VST3, AU, Standalone. macOS, Apple Silicon.
+by Dani Koenig. Formats: VST3, AU. macOS, Apple Silicon.
 
 ## How it works
 
@@ -26,6 +26,6 @@ Chromatic or fixed pitch, mono/poly, transpose, velocity, gain, attack, hold, de
 ## Build
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
-    cmake --build build --target Scrape_VST3 Scrape_AU Scrape_Standalone
+    cmake --build build --target Scrape_VST3 Scrape_AU
 
 JUCE 8.0.4 is fetched automatically (or pass `-DJUCE_PATH=...`). GitHub Actions builds the installers on every push.
