@@ -136,7 +136,7 @@ public:
     //==========================================================================
     // Slice-Mode: jede Taste ab sliceFirstKey spielt einen Slice des Ausschnitts, in Originalhoehe
     bool  isSliceOn() const               { return sliceOn.load(); }
-    void  setSliceOn (bool b)             { sliceOn = b; updateSlices (true); sendChangeMessage(); }
+    void  setSliceOn (bool b)             { sliceOn = b; if (! b) selectedSlice = -1; updateSlices (true); sendChangeMessage(); }
     int   getSliceType() const            { return sliceType.load(); }       // 0 = Transienten, 1 = gleich lang
     void  setSliceType (int t)            { sliceType = t; updateSlices (true); }
     float getSliceSens() const            { return sliceSens.load(); }
@@ -148,6 +148,15 @@ public:
     int   getNumSlices() const            { return sliceNum.load(); }
     std::vector<int> getSliceBounds() const;   // absolute Samples: Starts und am Ende das Ende des Ausschnitts
     int   getSliceSerial() const          { return sliceSerial.load(); }
+    // Marker zwischen den Slices (ohne den Start des Ausschnitts). hidden = ausgeschaltet, Slice verschmilzt mit dem davor.
+    struct SliceMarker { int pos; bool hidden; };
+    std::vector<SliceMarker> getSliceMarkers() const;
+    void  toggleSliceMarker (int samplePos);    // schaltet den naechsten Marker an / aus
+    int   getSelectedSlice() const        { return selectedSlice.load(); }
+    void  selectSlice (int idx);                // -1 = keiner
+    void  previewSlice (int idx)          { previewSliceReq = idx; }
+    // Exportiert einen Slice (only >= 0) oder alle als einzelne WAVs: Name_01, Name_02 ...
+    std::vector<juce::File> exportSlices (int only);
     // Neu berechnen, wenn sich Ausschnitt, Sample oder Einstellung geaendert haben (Message-Thread)
     void  updateSlices (bool force = false);
 
@@ -155,7 +164,12 @@ public:
 
     //==========================================================================
     // Fuer den Editor
-    void  triggerPreview()                { previewRequested = true; }
+    void  triggerPreview()
+    {
+        const int sel = selectedSlice.load();
+        if (sliceOn.load() && sel >= 0 && sel < sliceNum.load()) previewSliceReq = sel;
+        else                                                     previewRequested = true;
+    }
     float getPlayPosition() const         { return playPosition.load(); }
     float getOutputPeak() const           { return outputPeak.load(); }
 
@@ -234,6 +248,12 @@ private:
     std::atomic<int>   sliceNum { 0 };
     std::atomic<int>   sliceSerial { 0 };
     std::atomic<int>   sampleSerial { 0 };
+    std::atomic<int>   selectedSlice { -1 };
+    std::atomic<int>   previewSliceReq { -1 };
+    mutable juce::CriticalSection sliceLock;
+    std::vector<int>   sliceCandidates;         // alle erkannten Marker (sliceLock)
+    std::vector<int>   hiddenPositions;         // ausgeschaltete Marker (sliceLock)
+    bool isHiddenPos (int pos) const;
     std::atomic<int>   sliceBoundsArr[Slicer::maxSlices + 1];
     std::vector<float> onsetRatio;              // peaksLock
     double sigStart = -1.0, sigLength = -1.0;

@@ -222,6 +222,11 @@ bool ScrapeProcessor::loadSample (const juce::File& file, bool resetTrim)
         onsetRatio = std::move (newOnsets);
     }
     ++sampleSerial;
+    {
+        const juce::ScopedLock sl (sliceLock);
+        hiddenPositions.clear();
+    }
+    selectedSlice = -1;
     rootFromName = fromName;
     rootOverride = fromName ? rootAuto : rootNone;
     updateEffectiveRoot();
@@ -290,6 +295,11 @@ void ScrapeProcessor::clearSample()
         detected = {};
         onsetRatio.clear();
     }
+    {
+        const juce::ScopedLock sl (sliceLock);
+        hiddenPositions.clear();
+    }
+    selectedSlice = -1;
     ++sampleSerial;
     updateSlices (true);
     for (auto* id : { ParamIDs::start, ParamIDs::length })
@@ -383,7 +393,11 @@ void ScrapeProcessor::updateSlices (bool force)
 
     std::vector<int> starts;
     if (type == 1)
+    {
         starts = Slicer::equalParts (i0, i1, count);
+        const juce::ScopedLock sl (sliceLock);
+        sliceCandidates.clear();
+    }
     else
     {
         std::vector<float> ratio;
@@ -391,7 +405,13 @@ void ScrapeProcessor::updateSlices (bool force)
             const juce::ScopedLock sl (peaksLock);
             ratio = onsetRatio;
         }
-        starts = Slicer::pickTransients (ratio, i0, i1, loadedSampleRate.load(), sens);
+        const auto all = Slicer::pickTransients (ratio, i0, i1, loadedSampleRate.load(), sens);
+        const juce::ScopedLock sl (sliceLock);
+        sliceCandidates.assign (all.begin() + 1, all.end());
+        starts.push_back (i0);
+        for (size_t i = 1; i < all.size(); ++i)
+            if (! isHiddenPos (all[i]))
+                starts.push_back (all[i]);
     }
 
     const int num = juce::jmin ((int) starts.size(), Slicer::maxSlices);
@@ -399,7 +419,108 @@ void ScrapeProcessor::updateSlices (bool force)
         sliceBoundsArr[i] = starts[(size_t) i];
     sliceBoundsArr[num] = i1;
     sliceNum = num;
+    if (selectedSlice.load() >= num)
+        selectedSlice = -1;
     ++sliceSerial;
+}
+
+bool ScrapeProcessor::isHiddenPos (int pos) const
+{
+    for (int h : hiddenPositions)
+        if (std::abs (h - pos) <= Slicer::hop * 3)
+            return true;
+    return false;
+}
+
+std::vector<ScrapeProcessor::SliceMarker> ScrapeProcessor::getSliceMarkers() const
+{
+    std::vector<SliceMarker> out;
+    const juce::ScopedLock sl (sliceLock);
+    for (int c : sliceCandidates)
+        out.push_back ({ c, isHiddenPos (c) });
+    return out;
+}
+
+void ScrapeProcessor::toggleSliceMarker (int samplePos)
+{
+    {
+        const juce::ScopedLock sl (sliceLock);
+        int best = -1, bestDist = 0x7fffffff;
+        for (int c : sliceCandidates)
+            if (std::abs (c - samplePos) < bestDist) { bestDist = std::abs (c - samplePos); best = c; }
+        if (best < 0)
+            return;
+        if (isHiddenPos (best))
+            hiddenPositions.erase (std::remove_if (hiddenPositions.begin(), hiddenPositions.end(),
+                                                   [best] (int h) { return std::abs (h - best) <= Slicer::hop * 3; }),
+                                   hiddenPositions.end());
+        else
+            hiddenPositions.push_back (best);
+    }
+    updateSlices (true);
+}
+
+void ScrapeProcessor::selectSlice (int idx)
+{
+    selectedSlice = (idx >= 0 && idx < sliceNum.load()) ? idx : -1;
+    ++sliceSerial;
+}
+
+std::vector<juce::File> ScrapeProcessor::exportSlices (int only)
+{
+    std::vector<juce::File> files;
+    const auto bounds = getSliceBounds();
+    const int num = (int) bounds.size() - 1;
+    if (num <= 0)
+        return files;
+
+    juce::String name = "Scrape";
+    double sr = 44100.0;
+    std::vector<juce::AudioBuffer<float>> parts;
+    std::vector<int> index;
+    {
+        const juce::SpinLock::ScopedLockType sl (sampleLock);
+        if (currentSample == nullptr)
+            return files;
+        const auto& b = currentSample->buffer;
+        sr = currentSample->sampleRate;
+        name = currentSample->name;
+        const int n = b.getNumSamples();
+        for (int i = 0; i < num; ++i)
+        {
+            if (only >= 0 && i != only)
+                continue;
+            const int a0 = juce::jlimit (0, n - 1, bounds[(size_t) i]);
+            const int a1 = juce::jlimit (a0 + 1, n, bounds[(size_t) i + 1]);
+            juce::AudioBuffer<float> part (b.getNumChannels(), a1 - a0);
+            for (int ch = 0; ch < part.getNumChannels(); ++ch)
+                part.copyFrom (ch, 0, b, ch, a0, a1 - a0);
+            parts.push_back (std::move (part));
+            index.push_back (i);
+        }
+    }
+
+    const auto folder = getRecordingsFolder().getChildFile ("Export");
+    for (size_t k = 0; k < parts.size(); ++k)
+    {
+        auto& part = parts[k];
+        const int fade = juce::jmin (part.getNumSamples() / 2, (int) (sr * 0.003));
+        if (fade > 1)
+        {
+            part.applyGainRamp (0, fade, 0.0f, 1.0f);
+            part.applyGainRamp (part.getNumSamples() - fade, fade, 1.0f, 0.0f);
+        }
+        if (exportNormalize)
+        {
+            const float peak = part.getMagnitude (0, part.getNumSamples());
+            if (peak > 1.0e-5f)
+                part.applyGain (juce::Decibels::decibelsToGain (-1.0f) / peak);
+        }
+        const auto f = writeWav (part, sr, folder, name + "_" + juce::String (index[k] + 1).paddedLeft ('0', 2));
+        if (f.existsAsFile())
+            files.push_back (f);
+    }
+    return files;
 }
 
 //==============================================================================
@@ -903,6 +1024,8 @@ void ScrapeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
         if (previewRequested.exchange (false) && s != nullptr)
             startVoice (-1, 100, s);
+        if (const int ps = previewSliceReq.exchange (-1); ps >= 0 && s != nullptr)
+            startVoice (sliceFirstKey.load() + ps, 100, s);
 
         int pos = 0;
         for (const auto meta : midi)

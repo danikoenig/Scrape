@@ -1,3 +1,10 @@
+## Scrape 1.3.1
+
+- Slice mode like ReCycle: the sensitivity runs from 0 to 99 (more slices with higher values). The equal-parts option is gone, because a browser sound is not in sync with your project
+- Click a slice in the waveform to select it and play it. PLAY plays the selected slice
+- Click the triangle of a marker to switch it off (the slice merges with the one before) or on again
+- DRAG takes the selected slice as a WAV into your DAW or Finder, e.g. only the snare. With no slice selected it takes all slices as single files (Name_01, Name_02 ...). NORMALIZE EXPORT applies to each slice
+
 ## Scrape 1.3.0
 
 - New SLICE mode (button in the header): cuts the trimmed part into slices, one slice per key, starting on C1 (like Ableton Simpler). Slices by transients (sensitivity) or in equal parts, every slice plays at its original pitch. The slice lines and key names show in the waveform. Off by default

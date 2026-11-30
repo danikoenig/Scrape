@@ -207,24 +207,48 @@ void WaveformView::paint (juce::Graphics& g)
         g.drawText (isStart ? "S" : "E", juce::Rectangle<float> (isStart ? x : x - 12.0f, fy, 12.0f, 16.0f),
                     juce::Justification::centred);
     };
-    // Slices: duenne Linien mit Tastenname
+    // Slices: gewaehlter Slice gefuellt, aktive Marker mit Dreieck, ausgeschaltete (Hide) nur als Umriss
     if (processor.isSliceOn() && pk.numSourceSamples > 0)
     {
         const auto bounds = processor.getSliceBounds();
         const int firstKey = processor.getSliceFirstKey();
         const int num = (int) bounds.size() - 1;
+        const int sel = processor.getSelectedSlice();
+        const float total = (float) pk.numSourceSamples;
         g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
         for (int i = 0; i < num; ++i)
         {
-            const float x = xForFrac ((float) bounds[(size_t) i] / (float) pk.numSourceSamples);
-            const float xNext = xForFrac ((float) bounds[(size_t) i + 1] / (float) pk.numSourceSamples);
+            const float x = xForFrac ((float) bounds[(size_t) i] / total);
+            const float xNext = xForFrac ((float) bounds[(size_t) i + 1] / total);
+            if (i == sel)
+            {
+                g.setColour (delayCol.withAlpha (0.20f));
+                g.fillRect (x, a.getY(), xNext - x, a.getHeight());
+            }
             g.setColour (delayCol.withAlpha (0.85f));
             g.fillRect (x - 0.5f, a.getY(), 1.0f, a.getHeight());
             if (xNext - x > 16.0f)
             {
-                g.setColour (delayCol);
-                g.drawText (PitchDetector::noteName (firstKey + i), juce::Rectangle<float> (x + 3.0f, a.getY() + 2.0f, xNext - x - 4.0f, 12.0f),
+                g.setColour (i == sel ? text : delayCol);
+                g.drawText (PitchDetector::noteName (firstKey + i), juce::Rectangle<float> (x + 3.0f, a.getY() + 12.0f, xNext - x - 4.0f, 12.0f),
                             juce::Justification::centredLeft, false);
+            }
+        }
+        for (const auto& m : processor.getSliceMarkers())
+        {
+            const float x = xForFrac ((float) m.pos / total);
+            juce::Path tri;
+            tri.addTriangle (x - 5.0f, a.getY(), x + 5.0f, a.getY(), x, a.getY() + 9.0f);
+            if (m.hidden)
+            {
+                g.setColour (delayCol.withAlpha (0.45f));
+                g.fillRect (x - 0.5f, a.getY(), 1.0f, a.getHeight());
+                g.strokePath (tri, juce::PathStrokeType (1.0f));
+            }
+            else
+            {
+                g.setColour (delayCol);
+                g.fillPath (tri);
             }
         }
     }
@@ -266,6 +290,36 @@ void WaveformView::mouseDown (const juce::MouseEvent& e)
         return;
 
     dragging = hitTestMarker ((float) e.x);
+    if (dragging == Drag::none && processor.isSliceOn())
+    {
+        // Slice-Mode: Dreieck anklicken = Marker aus / an, Slice anklicken = waehlen und anspielen
+        const float x = (float) e.x;
+        const float total = (float) juce::jmax (1, peaks.numSourceSamples);
+        if (e.y < (int) waveArea().getY() + 14)
+        {
+            for (const auto& m : processor.getSliceMarkers())
+                if (std::abs (xForFrac ((float) m.pos / total) - x) <= 7.0f)
+                {
+                    processor.toggleSliceMarker (m.pos);
+                    return;
+                }
+        }
+        if (x < xForFrac (startFrac()) || x > xForFrac (endFrac()))
+        {
+            processor.selectSlice (-1);
+            return;
+        }
+        const auto bounds = processor.getSliceBounds();
+        const int pos = (int) (fracForX (x) * total);
+        for (int i = 0; i + 1 < (int) bounds.size(); ++i)
+            if (pos >= bounds[(size_t) i] && pos < bounds[(size_t) i + 1])
+            {
+                processor.selectSlice (i);
+                processor.previewSlice (i);
+                return;
+            }
+        return;
+    }
     if (dragging == Drag::none)
     {
         const float x = (float) e.x;
@@ -314,7 +368,7 @@ void WaveformView::mouseUp (const juce::MouseEvent&)
 
 void WaveformView::mouseDoubleClick (const juce::MouseEvent&)
 {
-    if (recording)
+    if (recording || processor.isSliceOn())
         return;
     setParam (ParamIDs::start, 0.0f);
     setParam (ParamIDs::length, 1.0f);

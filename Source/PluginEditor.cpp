@@ -84,7 +84,14 @@ void DragPill::paint (juce::Graphics& g)
 
     g.setColour (ready ? text : textDim);
     g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
-    g.drawText ("DRAG SAMPLE  (WAV)", r.withTrimmedLeft (36.0f), juce::Justification::centredLeft);
+    juce::String label = "DRAG SAMPLE  (WAV)";
+    if (processor.isSliceOn() && processor.getNumSlices() > 0)
+    {
+        const int sel = processor.getSelectedSlice();
+        label = sel >= 0 ? "DRAG SLICE " + juce::String (sel + 1).paddedLeft ('0', 2) + "  (WAV)"
+                         : "DRAG ALL " + juce::String (processor.getNumSlices()) + " SLICES";
+    }
+    g.drawText (label, r.withTrimmedLeft (36.0f), juce::Justification::centredLeft);
 }
 
 void DragPill::mouseDrag (const juce::MouseEvent& e)
@@ -93,9 +100,20 @@ void DragPill::mouseDrag (const juce::MouseEvent& e)
         return;
     dragStarted = true;
 
-    const auto file = processor.exportTrimmed();
-    if (file.existsAsFile())
-        juce::DragAndDropContainer::performExternalDragDropOfFiles (juce::StringArray (file.getFullPathName()), false, this, nullptr);
+    juce::StringArray paths;
+    if (processor.isSliceOn() && processor.getNumSlices() > 0)
+    {
+        for (auto& f : processor.exportSlices (processor.getSelectedSlice()))
+            paths.add (f.getFullPathName());
+    }
+    else
+    {
+        const auto file = processor.exportTrimmed();
+        if (file.existsAsFile())
+            paths.add (file.getFullPathName());
+    }
+    if (! paths.isEmpty())
+        juce::DragAndDropContainer::performExternalDragDropOfFiles (paths, false, this, nullptr);
 }
 
 void DragPill::mouseUp (const juce::MouseEvent& e)
@@ -103,9 +121,18 @@ void DragPill::mouseUp (const juce::MouseEvent& e)
     // Klick ohne Ziehen: Datei schreiben und im Finder zeigen
     if (! dragStarted && e.mouseWasClicked() && processor.hasSample())
     {
-        const auto file = processor.exportTrimmed();
-        if (file.existsAsFile())
-            file.revealToUser();
+        if (processor.isSliceOn() && processor.getNumSlices() > 0)
+        {
+            const auto files = processor.exportSlices (processor.getSelectedSlice());
+            if (! files.empty())
+                files.front().revealToUser();
+        }
+        else
+        {
+            const auto file = processor.exportTrimmed();
+            if (file.existsAsFile())
+                file.revealToUser();
+        }
     }
     dragStarted = false;
 }
@@ -167,7 +194,8 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     normalizeButton.onClick = [this] { processor.exportNormalize = normalizeButton.getToggleState(); };
     addAndMakeVisible (normalizeButton);
 
-    dragPill.setTooltip ("Drag the trimmed sample as a WAV file into your DAW or Finder. A click shows the file in Finder.");
+    dragPill.setTooltip ("Drag the trimmed sample as a WAV file into your DAW or Finder. A click shows the file in Finder. "
+                         "In slice mode: drags the selected slice, or all slices as single files if none is selected.");
     addAndMakeVisible (dragPill);
 
     // Header
@@ -566,14 +594,10 @@ namespace
     public:
         explicit SlicePanel (ScrapeProcessor& p) : processor (p)
         {
-            for (auto* b : { &onButton, &transientButton, &equalButton })
-            {
-                b->getProperties().set ("fill", delayCol.toString());
-                addAndMakeVisible (*b);
-            }
+            onButton.getProperties().set ("fill", delayCol.toString());
+            addAndMakeVisible (onButton);
             onButton.onClick = [this] { processor.setSliceOn (! processor.isSliceOn()); refresh(); };
-            transientButton.onClick = [this] { processor.setSliceType (0); refresh(); };
-            equalButton.onClick     = [this] { processor.setSliceType (1); refresh(); };
+            processor.setSliceType (0);
 
             amount.setSliderStyle (juce::Slider::LinearHorizontal);
             amount.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 22);
@@ -584,8 +608,7 @@ namespace
             amount.setColour (juce::Slider::textBoxOutlineColourId, cardBorder);
             amount.onValueChange = [this]
             {
-                if (processor.getSliceType() == 0) processor.setSliceSens ((float) amount.getValue() / 100.0f);
-                else                               processor.setSliceCount ((int) amount.getValue());
+                processor.setSliceSens ((float) amount.getValue() / 99.0f);
                 refresh (false);
             };
             addAndMakeVisible (amount);
@@ -616,7 +639,7 @@ namespace
             info.setColour (juce::Label::textColourId, textDim);
             addAndMakeVisible (info);
 
-            setSize (330, 214);
+            setSize (330, 196);
             refresh();
         }
 
@@ -626,11 +649,7 @@ namespace
         {
             auto r = getLocalBounds().reduced (12, 10);
             onButton.setBounds (r.removeFromTop (28));
-            r.removeFromTop (8);
-            auto t = r.removeFromTop (26);
-            transientButton.setBounds (t.removeFromLeft (t.getWidth() / 2).reduced (0, 0).withTrimmedRight (3));
-            equalButton.setBounds (t.withTrimmedLeft (3));
-            r.removeFromTop (10);
+            r.removeFromTop (12);
             amountLabel.setBounds (r.removeFromTop (14));
             amount.setBounds (r.removeFromTop (24));
             r.removeFromTop (10);
@@ -649,28 +668,15 @@ namespace
         void refresh (bool updateSlider = true)
         {
             const bool on = processor.isSliceOn();
-            const int type = processor.getSliceType();
             onButton.setButtonText (on ? "SLICE MODE: ON" : "SLICE MODE: OFF");
             onButton.setToggleState (on, juce::dontSendNotification);
-            transientButton.setToggleState (type == 0, juce::dontSendNotification);
-            equalButton.setToggleState (type == 1, juce::dontSendNotification);
 
             if (updateSlider)
             {
-                if (type == 0)
-                {
-                    amountLabel.setText ("SENSITIVITY  (more slices with higher values)", juce::dontSendNotification);
-                    amount.setRange (0.0, 100.0, 1.0);
-                    amount.setTextValueSuffix (" %");
-                    amount.setValue (processor.getSliceSens() * 100.0f, juce::dontSendNotification);
-                }
-                else
-                {
-                    amountLabel.setText ("NUMBER OF SLICES", juce::dontSendNotification);
-                    amount.setRange (2.0, (double) Slicer::maxSlices, 1.0);
-                    amount.setTextValueSuffix ("");
-                    amount.setValue (processor.getSliceCount(), juce::dontSendNotification);
-                }
+                amountLabel.setText ("SENSITIVITY  (more slices with higher values)", juce::dontSendNotification);
+                amount.setRange (0.0, 99.0, 1.0);
+                amount.setTextValueSuffix ("");
+                amount.setValue (juce::roundToInt (processor.getSliceSens() * 99.0f), juce::dontSendNotification);
             }
 
             const int first = processor.getSliceFirstKey();
@@ -685,11 +691,11 @@ namespace
             else
                 info.setText (juce::String (num) + (num == 1 ? " slice" : " slices") + ", keys " + PitchDetector::noteName (first) + " to "
                               + PitchDetector::noteName (first + num - 1) + ". Every slice plays at its original pitch. "
-                              "The S and E markers decide which part is sliced.", juce::dontSendNotification);
+                              "Click a slice to play it, click a marker triangle to switch it off or on.", juce::dontSendNotification);
         }
 
         ScrapeProcessor& processor;
-        juce::TextButton onButton, transientButton { "TRANSIENTS" }, equalButton { "EQUAL PARTS" };
+        juce::TextButton onButton;
         juce::Slider amount;
         juce::Label amountLabel, keyLabel, keyTitle, info;
         juce::TextButton keyButtons[4];
