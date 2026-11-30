@@ -183,7 +183,7 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
 
     // Aktionen
     playButton.setTooltip ("Play the sample at its original pitch");
-    playButton.getProperties().set ("primary", true);
+    playButton.getProperties().set ("block", true);
     playButton.onClick = [this] { processor.triggerPreview(); };
     addAndMakeVisible (playButton);
 
@@ -226,11 +226,17 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     addAndMakeVisible (sliceButton);
     addAndMakeVisible (sliceBar);
 
-    reverseButton.getProperties().set ("style", "labelled");
+    reverseButton.getProperties().set ("style", "block");
     reverseButton.getProperties().set ("accent", accent.toString());
     reverseButton.setTooltip ("Play the trimmed part backwards");
     addAndMakeVisible (reverseButton);
     reverseAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, ParamIDs::reverse, reverseButton);
+
+    loopButton.getProperties().set ("style", "block");
+    loopButton.getProperties().set ("accent", accent.toString());
+    loopButton.setTooltip ("Repeat the trimmed part while the key is held. Not used in slice mode.");
+    addAndMakeVisible (loopButton);
+    loopAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, ParamIDs::loop, loopButton);
 
     // Knobs
     auto& a = processor.apvts;
@@ -384,12 +390,19 @@ void ScrapeEditor::resized()
     right.removeFromTop (8);
 
     auto actions = right.removeFromTop (34);
-    dragPill.setBounds (actions.removeFromLeft (190));
-    actions.removeFromLeft (8);
-    playButton.setBounds (actions.removeFromLeft (70));
-    actions.removeFromLeft (8);
-    normalizeButton.setBounds (actions);
-    right.removeFromTop (14);
+    normalizeButton.setBounds (actions.removeFromRight (104).withSizeKeepingCentre (104, 22));
+    actions.removeFromRight (8);
+    dragPill.setBounds (actions);
+    right.removeFromTop (6);
+
+    auto blocks = right.removeFromTop (30);
+    const int gap = 6, bw = (blocks.getWidth() - 2 * gap) / 3;
+    playButton.setBounds (blocks.removeFromLeft (bw));
+    blocks.removeFromLeft (gap);
+    reverseButton.setBounds (blocks.removeFromLeft (bw));
+    blocks.removeFromLeft (gap);
+    loopButton.setBounds (blocks);
+    right.removeFromTop (10);
 
     // Module unten: drei Karten
     const int cardH = (right.getHeight() - 2 * 7) / 3;
@@ -401,7 +414,6 @@ void ScrapeEditor::resized()
 
     auto knobArea = [] (const juce::Rectangle<int>& b) { return b.reduced (8, 0).withTrimmedTop (26).withTrimmedBottom (6); };
     Knob::layoutRow (knobArea (mPlay.bounds), { &kStart, &kLength, &kTranspose, &kVelocity, &kGain }, 14);
-    reverseButton.setBounds (mPlay.bounds.getRight() - 106, mPlay.bounds.getY() + 5, 94, 18);
     Knob::layoutRow (knobArea (mAmp.bounds), { &kAttack, &kHold, &kDecay, &kRelease }, 14);
     Knob::layoutRow (knobArea (mPitch.bounds), { &kPitchAmt, &kPitchDecay, &kTone, &kLowCut, &kHighCut }, 14);
 }

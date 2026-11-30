@@ -35,8 +35,8 @@ ScrapeProcessor::ScrapeProcessor()
     const char* ids[] = { ParamIDs::start, ParamIDs::length, ParamIDs::transpose, ParamIDs::pitchAmt,
                           ParamIDs::pitchDecay, ParamIDs::attack, ParamIDs::hold, ParamIDs::decay,
                           ParamIDs::release, ParamIDs::tone, ParamIDs::lowCut, ParamIDs::highCut,
-                          ParamIDs::velocity, ParamIDs::gain, ParamIDs::chromatic, ParamIDs::poly, ParamIDs::reverse };
-    for (int i = 0; i < 17; ++i)
+                          ParamIDs::velocity, ParamIDs::gain, ParamIDs::chromatic, ParamIDs::poly, ParamIDs::reverse, ParamIDs::loop };
+    for (int i = 0; i < 18; ++i)
     {
         p[i] = apvts.getRawParameterValue (ids[i]);
         jassert (p[i] != nullptr);
@@ -99,6 +99,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ScrapeProcessor::createLayou
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::chromatic, 1 }, "Chromatic", true));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::poly, 1 }, "Poly", false));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::reverse, 1 }, "Reverse", false));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::loop, 1 }, "Loop", false));
 
     return layout;
 }
@@ -890,7 +891,9 @@ void ScrapeProcessor::startVoice (int note, int midiVelocity, const SampleData* 
             v.sliced = true;
         }
         v.reversed = param (pReverse) > 0.5f;
+        v.looping  = sliceIdx < 0 && param (pLoop) > 0.5f;
         v.position     = v.reversed ? regionEnd : regionStart;
+        v.position0    = v.position;
         v.endPosition  = v.reversed ? regionStart : regionEnd;
         v.baseIncrement = s->sampleRate / currentSampleRate;
     }
@@ -901,9 +904,13 @@ void ScrapeProcessor::startVoice (int note, int midiVelocity, const SampleData* 
 
 void ScrapeProcessor::releaseVoices (int note)
 {
-    const float rel = param (pRelease);
+    float rel = param (pRelease);
     if (rel >= releaseOffValue - 0.5f)
-        return; // One-Shot
+    {
+        if (param (pLoop) < 0.5f)
+            return; // One-Shot
+        rel = 20.0f; // Loop: Note-Off muss immer enden, sonst laeuft er ewig
+    }
 
     const float coeff = decayCoeff (rel, currentSampleRate);
     for (auto& v : voices)
@@ -972,7 +979,7 @@ void ScrapeProcessor::renderVoices (juce::AudioBuffer<float>& out, int startSamp
 
                 const double remaining = v.reversed ? v.position - v.endPosition : v.endPosition - v.position;
                 const double inc = v.baseIncrement * std::exp2 ((transpose + v.noteOffset + pitchAmt * pe) / 12.0f);
-                const float  endGain = (float) juce::jlimit (0.0, 1.0, (remaining / inc) / endFade);
+                const float  endGain = v.looping ? 1.0f : (float) juce::jlimit (0.0, 1.0, (remaining / inc) / endFade);
 
                 float intro = 1.0f;
                 if (v.sliced)
@@ -989,6 +996,15 @@ void ScrapeProcessor::renderVoices (juce::AudioBuffer<float>& out, int startSamp
                 r += sr2 * amp;
 
                 v.position += v.reversed ? -inc : inc;
+                if (v.looping)
+                {
+                    const double len = std::abs (v.endPosition - v.position0);
+                    if (len > 2.0)
+                    {
+                        if (v.reversed && v.position <= v.endPosition)       v.position += len;
+                        else if (! v.reversed && v.position >= v.endPosition) v.position -= len;
+                    }
+                }
                 if ((v.reversed ? v.position <= v.endPosition : v.position >= v.endPosition) || (v.envStage == 2 && v.envLevel <= envFloor))
                     v.sampleActive = false;
             }

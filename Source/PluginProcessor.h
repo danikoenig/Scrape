@@ -32,6 +32,7 @@ namespace ParamIDs
     inline constexpr const char* highCut    = "highCut";
     // Output
     inline constexpr const char* reverse    = "reverse";
+    inline constexpr const char* loop       = "loop";
     inline constexpr const char* velocity   = "velocity";
     inline constexpr const char* gain       = "gain";
     inline constexpr const char* chromatic  = "chromatic";
@@ -188,6 +189,8 @@ private:
         bool   sampleActive = false;
         double position = 0.0, endPosition = 0.0, baseIncrement = 1.0;
         bool   reversed = false;    // endPosition ist dann der Anfang der Region
+        bool   looping = false;     // Region wiederholen bis Note-Off
+        double position0 = 0.0;     // Startposition der Region (Loop-Laenge)
         int    envStage = 0;
         double envSamples = 0.0;
         float  envLevel = 0.0f;
@@ -270,9 +273,9 @@ private:
     bool capturing = false;
     juce::String pageStatus, resultStatus;
 
-    std::atomic<float>* p[17] {};
+    std::atomic<float>* p[18] {};
     enum P { pStart, pLength, pTranspose, pPitchAmt, pPitchDecay, pAttack, pHold, pDecay, pRelease,
-             pTone, pLowCut, pHighCut, pVelocity, pGain, pChromatic, pPoly, pReverse };
+             pTone, pLowCut, pHighCut, pVelocity, pGain, pChromatic, pPoly, pReverse, pLoop };
     float param (P i) const { return p[i]->load(); }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScrapeProcessor)

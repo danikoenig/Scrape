@@ -197,13 +197,13 @@ private:
     void showSourceMenu();
     void updateSourceLabel();
     juce::TextButton playButton { "PLAY" };
-    juce::ToggleButton normalizeButton { "NORMALIZE EXPORT" };
+    juce::ToggleButton normalizeButton { "NORMALIZE" };
     DragPill dragPill;
 
     // Header
     juce::TextButton clearButton { "CLEAR" }, trimButton { "TRIM" };
-    juce::ToggleButton chromaticButton, polyButton, reverseButton { "REVERSE" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chromaticAtt, polyAtt, reverseAtt;
+    juce::ToggleButton chromaticButton, polyButton, reverseButton { "REVERSE" }, loopButton { "LOOP" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chromaticAtt, polyAtt, reverseAtt, loopAtt;
     RootPill rootPill;
     juce::TextButton sliceButton { "SLICE" };
     SliceBar sliceBar;

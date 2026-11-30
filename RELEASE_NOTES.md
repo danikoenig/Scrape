@@ -1,5 +1,8 @@
-## Scrape 1.3.5
+## Scrape 1.5.0
 
+- New action row under the waveform: PLAY, REVERSE and LOOP as three equally sized square buttons across the full width
+- New LOOP: repeats the trimmed part while the key is held (not used in slice mode; Note-Off always ends it, even with Release Off)
+- Normalize export is now a small switch next to the drag button
 - Clearer source menu: "From the browser" (Browser sound, direct) and "From an audio input" (loopback, line-in, interface; loopback devices first)
 - If the browser sound stays silent, the status line suggests picking an audio input with a loopback
 - Stopping a recording also pauses the video / audio in the browser, so you can work on the take right away (press play on the page to continue)

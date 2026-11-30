@@ -94,6 +94,15 @@ void ScrapeLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
 {
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
     const bool primary = (bool) b.getProperties().getWithDefault ("primary", false);
+    if ((bool) b.getProperties().getWithDefault ("block", false))
+    {
+        // Eckiger Aktionsblock (PLAY): gedrueckt = gefuellt
+        g.setColour (down ? accent : highlighted ? cardBorder : inset);
+        g.fillRect (r);
+        g.setColour (down ? accent : (highlighted ? textDim : cardBorder.brighter (0.2f)));
+        g.drawRect (r, 1.2f);
+        return;
+    }
     if (b.getProperties().contains ("fill"))
     {
         // Farbiger Schalter (Lead A..D, Mute): an = gefuellt, aus = Rahmen
@@ -193,6 +202,19 @@ void ScrapeLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton&
         return;
     }
 
+    if (style == "block")
+    {
+        // Eckiger Schalter in voller Breite: an = gefuellt, aus = Rahmen
+        g.setColour (on ? col : (highlighted ? cardBorder : inset));
+        g.fillRect (r);
+        g.setColour (on ? col : (highlighted ? textDim : cardBorder.brighter (0.2f)));
+        g.drawRect (r, 1.2f);
+        g.setColour (on ? bgBottom : text);
+        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.drawText (b.getButtonText(), r.toNearestInt(), juce::Justification::centred);
+        return;
+    }
+
     if (style == "labelled")
     {
         // Pill mit Punkt und eigenem Text (z.B. KEY SYNC)
@@ -279,6 +301,8 @@ void ScrapeLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, 
     juce::Colour c = text;
     if (b.getProperties().contains ("fill"))
         c = b.getToggleState() ? bgBottom : juce::Colour::fromString (b.getProperties()["fill"].toString());
+    else if ((bool) b.getProperties().getWithDefault ("block", false))
+        c = b.isDown() ? bgBottom : text;
     else if ((bool) b.getProperties().getWithDefault ("primary", false))
         c = bgBottom;
     if (! b.isEnabled())
