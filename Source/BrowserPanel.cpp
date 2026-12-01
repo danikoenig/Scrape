@@ -99,7 +99,7 @@ BrowserPanel::BrowserPanel (ScrapeProcessor& p) : processor (p)
     };
     addAndMakeVisible (sites);
 
-    goTo (processor.lastUrl.isNotEmpty() ? processor.lastUrl : juce::String ("https://www.youtube.com"));
+    goTo (processor.lastUrl.isNotEmpty() ? processor.lastUrl : juce::String ("https://freesound.org"));
 }
 
 BrowserPanel::~BrowserPanel() = default;

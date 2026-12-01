@@ -1,3 +1,7 @@
+## Scrape 1.9.2
+
+- The browser now opens freesound.org by default (the last visited page is still restored)
+
 ## Scrape 1.9.1
 
 - Manuals (English and German) added to the download and the installer package
