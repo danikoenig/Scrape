@@ -10,7 +10,7 @@ ENGLISH
 
 REQUIREMENTS
 - Mac with Apple Silicon (M1 or newer), macOS 11 or newer.
-- Recording with TAP needs macOS 14.2 or newer. PAGE mode works on older systems.
+- Recording the browser sound needs macOS 14.2 or newer. Recording from an audio input (e.g. a loopback) works on older systems too.
 - A DAW with VST3 (Bitwig, Ableton Live, Cubase, Reaper ...) or Audio Units (Logic Pro, GarageBand).
 
 INSTALL
@@ -19,10 +19,11 @@ INSTALL
 3. Restart your DAW and rescan plug-ins. Scrape is an instrument (VST3, AU, CLAP).
 
 FIRST RECORDING
-- TAP: macOS asks for permission to record system audio. Allow it.
+- Browser sound: macOS asks for permission to record audio. Allow it.
   If you use a DAW and nothing is recorded, check System Settings > Privacy & Security >
   Screen & System Audio Recording and allow your DAW.
-- PAGE: no permission needed.
+- Other apps (Spotify, Safari ...): send their sound to an audio input (e.g. a loopback), hide the
+  browser with the BROWSER button and choose that input in the source menu. See the manual.
 
 Recordings: ~/Music/Scrape. Dragged WAV files: ~/Music/Scrape/Export.
 
@@ -32,7 +33,7 @@ DEUTSCH
 
 VORAUSSETZUNGEN
 - Mac mit Apple Silicon (M1 oder neuer), macOS 11 oder neuer.
-- Aufnahme mit TAP braucht macOS 14.2 oder neuer. PAGE funktioniert auch auf älteren Systemen.
+- Die Aufnahme des Browser-Tons braucht macOS 14.2 oder neuer. Aufnahme von einem Audio-Eingang (z. B. Loopback) geht auch auf älteren Systemen.
 - Eine DAW mit VST3 oder Audio Units (Logic Pro, GarageBand).
 
 INSTALLATION
@@ -41,9 +42,10 @@ INSTALLATION
 3. DAW neu starten und Plugins neu scannen. Scrape ist ein Instrument.
 
 ERSTE AUFNAHME
-- TAP: macOS fragt nach der Erlaubnis, Systemton aufzunehmen. Erlauben.
+- Browser-Ton: macOS fragt nach der Erlaubnis, Audio aufzunehmen. Erlauben.
   Wird in der DAW nichts aufgenommen: Systemeinstellungen > Datenschutz & Sicherheit >
   Bildschirm- & Systemaudioaufnahme, dort die DAW erlauben.
-- PAGE: keine Erlaubnis nötig.
+- Andere Programme (Spotify, Safari ...): deren Ton auf einen Audio-Eingang schicken (z. B. Loopback),
+  den Browser mit dem Button BROWSER ausblenden und den Eingang im Quellen-Menü wählen. Siehe Handbuch.
 
 Aufnahmen: ~/Music/Scrape. Gezogene WAV-Dateien: ~/Music/Scrape/Export.

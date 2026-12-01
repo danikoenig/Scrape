@@ -1,3 +1,9 @@
+## Scrape 1.9.1
+
+- Manuals (English and German) added to the download and the installer package
+- README and install notes updated
+- Sites menu is alphabetical and has new entries: Mixcloud, NTS Radio, Radio Garden, TuneIn, BBC Sound Effects, Pixabay Sound Effects, Zapsplat, Looperman, myNoise and Xeno-canto (birds)
+
 ## Scrape 1.9.0
 
 - New BROWSER button in the header: hides the built-in browser (the page is paused) and gives the plugin the full width, so the waveform gets much wider. Click again to bring the browser back. The state is saved with the project

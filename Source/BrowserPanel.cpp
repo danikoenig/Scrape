@@ -7,14 +7,25 @@ using namespace ShooterColours;
 namespace
 {
     struct Site { const char* name; const char* url; };
+    // Alphabetisch sortiert (ohne Gross-/Kleinschreibung)
     const Site siteList[] = {
-        { "YouTube",          "https://www.youtube.com" },
-        { "SoundCloud",       "https://soundcloud.com" },
-        { "Bandcamp",         "https://bandcamp.com" },
-        { "Freesound",        "https://freesound.org" },
-        { "Internet Archive", "https://archive.org/details/movies" },
-        { "Vimeo",            "https://vimeo.com" },
-        { "Wikimedia Audio",  "https://commons.wikimedia.org/wiki/Category:Audio_files" }
+        { "Bandcamp",             "https://bandcamp.com" },
+        { "BBC Sound Effects",    "https://sound-effects.bbcrewind.co.uk" },
+        { "Freesound",            "https://freesound.org" },
+        { "Internet Archive",     "https://archive.org/details/movies" },
+        { "Looperman",            "https://www.looperman.com" },
+        { "Mixcloud",             "https://www.mixcloud.com" },
+        { "myNoise",              "https://mynoise.net" },
+        { "NTS Radio",            "https://www.nts.live" },
+        { "Pixabay Sound Effects","https://pixabay.com/sound-effects/" },
+        { "Radio Garden",         "https://radio.garden" },
+        { "SoundCloud",           "https://soundcloud.com" },
+        { "TuneIn (world radio)", "https://tunein.com" },
+        { "Vimeo",                "https://vimeo.com" },
+        { "Wikimedia Audio",      "https://commons.wikimedia.org/wiki/Category:Audio_files" },
+        { "Xeno-canto (birds)",   "https://xeno-canto.org" },
+        { "YouTube",              "https://www.youtube.com" },
+        { "Zapsplat",             "https://www.zapsplat.com" }
     };
 
     const char* userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "

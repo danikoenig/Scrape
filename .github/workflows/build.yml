@@ -53,6 +53,8 @@ jobs:
           cp -R "$ART/AU/Scrape.component" "pkg/Scrape/"
           cp -R "$ART/CLAP/Scrape.clap" "pkg/Scrape/"
           cp INSTALL.txt "pkg/Scrape/INSTALL.txt"
+          cp docs/Scrape-Manual-EN.pdf docs/Scrape-Manual-DE.pdf "pkg/Scrape/"
+          cp docs/Scrape-Manual-EN.pdf docs/Scrape-Manual-DE.pdf dist/
           ditto -c -k --keepParent "pkg/Scrape" "dist/Scrape-VST3-macOS-arm64.zip"
 
       - name: Build installer (.pkg)
