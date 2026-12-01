@@ -162,7 +162,7 @@ public:
     // Neu berechnen, wenn sich Ausschnitt, Sample oder Einstellung geaendert haben (Message-Thread)
     void  updateSlices (bool force = false);
 
-    int editorWidth = 1280, editorHeight = 720;
+    int editorWidth = 1280, editorHeight = 780;
     bool browserCollapsed = false;
 
     //==========================================================================

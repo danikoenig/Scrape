@@ -1232,8 +1232,8 @@ void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
         sliceSens = (float) (double) state.getProperty ("sliceSens", 0.5);
         sliceCount = (int) state.getProperty ("sliceCount", 8);
         sliceFirstKey = (int) state.getProperty ("sliceFirstKey", 36);
-        editorWidth = juce::jlimit (1100, 2600, (int) state.getProperty ("editorWidth", 1280));
-        editorHeight = juce::jlimit (700, 1500, (int) state.getProperty ("editorHeight", 720));
+        editorWidth = juce::jlimit (1280, 2600, (int) state.getProperty ("editorWidth", 1280));
+        editorHeight = juce::jlimit (780, 1500, (int) state.getProperty ("editorHeight", 780));
         browserCollapsed = (bool) state.getProperty ("browserCollapsed", false);
         apvts.replaceState (state);
         sliceOn = (bool) state.getProperty ("sliceOn", false);

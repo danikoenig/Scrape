@@ -6,7 +6,7 @@ using namespace ShooterColours;
 
 namespace
 {
-    constexpr int minW = 1100, minH = 700;
+    constexpr int minW = 1280, minH = 780;   // nur groesser ziehbar: so bleiben die Knoepfe gut greifbar (Verhaeltnis etwa 16:9.5)
     constexpr int margin = 14;
     constexpr int headerH = 44;
     const juce::Colour recRed { 0xffff4d5e };
@@ -416,7 +416,7 @@ void ScrapeEditor::resized()
     }
 
     right.removeFromTop (8);
-    waveform.setBounds (right.removeFromTop (124 + juce::jmax (0, (getHeight() - 720) * 2 / 5)));
+    waveform.setBounds (right.removeFromTop (124 + juce::jmax (0, (getHeight() - minH) * 2 / 5)));
     right.removeFromTop (6);
     sliceBar.setBounds (right.removeFromTop (26));
     right.removeFromTop (8);
