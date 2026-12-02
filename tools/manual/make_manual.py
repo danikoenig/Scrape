@@ -122,7 +122,8 @@ T = {
  "good_rows": [
    "Recordings are saved in ~/Music/Scrape. Dragged WAV files go to ~/Music/Scrape/Export.",
    "Recording the browser sound needs macOS 14.2 or newer. macOS asks once for permission to record audio. If nothing is recorded, check System Settings &gt; Privacy &amp; Security &gt; Screen &amp; System Audio Recording and allow your DAW.",
-   "Drag the bottom right corner to make the window bigger or smaller. The size is saved with the project.",
+   "The window opens at 1280 x 780. Drag the bottom right corner to make it bigger (it cannot get smaller, so the knobs stay a good size). The size is saved with the project.",
+   "The browser opens freesound.org by default. The last page you visited is restored with the project.",
    "All parameters can be automated in the DAW. Your sample, trim, slices and settings are saved with the project.",
  ],
  "install": "Install",
@@ -215,7 +216,8 @@ T = {
  "good_rows": [
    "Aufnahmen werden in ~/Music/Scrape gespeichert. Gezogene WAV-Dateien landen in ~/Music/Scrape/Export.",
    "Die Aufnahme des Browser-Tons braucht macOS 14.2 oder neuer. macOS fragt einmal nach der Erlaubnis, Audio aufzunehmen. Wird nichts aufgenommen: Systemeinstellungen &gt; Datenschutz &amp; Sicherheit &gt; Bildschirm- &amp; Systemaudioaufnahme, dort die DAW erlauben.",
-   "Ziehe die untere rechte Ecke, um das Fenster grösser oder kleiner zu machen. Die Grösse wird mit dem Projekt gespeichert.",
+   "Das Fenster öffnet mit 1280 x 780. Ziehe die untere rechte Ecke, um es grösser zu machen (kleiner geht nicht, damit die Knöpfe gut greifbar bleiben). Die Grösse wird mit dem Projekt gespeichert.",
+   "Der Browser öffnet standardmässig freesound.org. Die zuletzt besuchte Seite wird mit dem Projekt wiederhergestellt.",
    "Alle Parameter lassen sich in der DAW automatisieren. Sample, Trim, Slices und Einstellungen werden mit dem Projekt gespeichert.",
  ],
  "install": "Installation",

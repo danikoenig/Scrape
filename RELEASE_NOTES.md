@@ -1,3 +1,7 @@
+## Scrape 1.9.4
+
+- Manuals (EN and DE) updated: window size and start page as in 1.9.2 / 1.9.3
+
 ## Scrape 1.9.3
 
 - The window now starts at 1280 x 780 and can only be made larger, not smaller, so the knobs stay a good size (a smaller saved size is raised to the new minimum)
