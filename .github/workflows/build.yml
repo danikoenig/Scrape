@@ -12,6 +12,9 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest   # Apple Silicon Runner
+    env:
+      # true, sobald die Developer-ID-Secrets im Repo hinterlegt sind
+      HAVE_CERT: ${{ secrets.MACOS_CERTS_P12_BASE64 != '' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -42,12 +45,40 @@ jobs:
           set -o pipefail
           auval -strict -v aumu Scr1 Dkng | tail -40
 
-      - name: Sign (ad-hoc) and package
+      - name: Import Developer ID certificates
+        if: env.HAVE_CERT == 'true'
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERTS_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTS_P12_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PASS="$(uuidgen)"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/certs.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/certs.p12" -k "$KC" -P "$P12_PASSWORD" -A -t cert -f pkcs12
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/certs.p12"
+          APP_ID=$(security find-identity "$KC" | grep "Developer ID Application" | head -1 | awk '{print $2}')
+          INST_ID=$(security find-identity "$KC" | grep "Developer ID Installer" | head -1 | awk '{print $2}')
+          test -n "$APP_ID" || { echo "Kein Developer ID Application Zertifikat gefunden"; exit 1; }
+          test -n "$INST_ID" || { echo "Kein Developer ID Installer Zertifikat gefunden"; exit 1; }
+          echo "APP_ID=$APP_ID" >> "$GITHUB_ENV"
+          echo "INST_ID=$INST_ID" >> "$GITHUB_ENV"
+
+      - name: Sign and package
         run: |
           ART=build/Scrape_artefacts/Release
-          codesign --force --deep --sign - "$ART/VST3/Scrape.vst3"
-          codesign --force --deep --sign - "$ART/AU/Scrape.component"
-          codesign --force --deep --sign - "$ART/CLAP/Scrape.clap"
+          if [ "$HAVE_CERT" = "true" ]; then
+            SIGN=(--force --deep --options runtime --timestamp --sign "$APP_ID")   # Developer ID
+          else
+            SIGN=(--force --deep --sign -)                                         # ad-hoc (ohne Secrets)
+          fi
+          codesign "${SIGN[@]}" "$ART/VST3/Scrape.vst3"
+          codesign "${SIGN[@]}" "$ART/AU/Scrape.component"
+          codesign "${SIGN[@]}" "$ART/CLAP/Scrape.clap"
           mkdir -p dist "pkg/Scrape"
           cp -R "$ART/VST3/Scrape.vst3" "pkg/Scrape/"
           cp -R "$ART/AU/Scrape.component" "pkg/Scrape/"
@@ -59,6 +90,8 @@ jobs:
 
       - name: Build installer (.pkg)
         run: |
+          PSIGN=()
+          if [ -n "$INST_ID" ]; then PSIGN=(--sign "$INST_ID"); fi
           ART=build/Scrape_artefacts/Release
           VERSION=$(grep -m1 -oE 'project\(Scrape VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9.]+$')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
@@ -88,11 +121,13 @@ jobs:
             --install-location "/Library/Audio/Plug-Ins/CLAP" build/pkg/ScrapeCLAP.pkg
           sed "s/@VERSION@/$VERSION/g" installer/distribution.xml > build/pkg/distribution.xml
           productbuild --distribution build/pkg/distribution.xml --resources installer/resources \
-            --package-path build/pkg "dist/Scrape-Installer.pkg"
+            --package-path build/pkg "${PSIGN[@]}" "dist/Scrape-Installer.pkg"
           pkgutil --payload-files "dist/Scrape-Installer.pkg" | head -5
 
       - name: Build uninstaller (.pkg)
         run: |
+          PSIGN=()
+          if [ -n "$INST_ID" ]; then PSIGN=(--sign "$INST_ID"); fi
           VERSION=$(grep -m1 -oE 'project\(Scrape VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9.]+$')
           mkdir -p build/unpkg dist
           chmod +x installer/uninstall/scripts/postinstall
@@ -100,8 +135,33 @@ jobs:
             --identifier ch.danikoenig.scrape.uninstall --version "$VERSION" build/unpkg/ScrapeUninstall.pkg
           sed "s/@VERSION@/$VERSION/g" installer/uninstall/distribution.xml > build/unpkg/distribution.xml
           productbuild --distribution build/unpkg/distribution.xml --resources installer/uninstall/resources \
-            --package-path build/unpkg "dist/Scrape-Uninstaller.pkg"
+            --package-path build/unpkg "${PSIGN[@]}" "dist/Scrape-Uninstaller.pkg"
           ls -la dist
+
+      - name: Notarize and staple
+        if: env.HAVE_CERT == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          ART=build/Scrape_artefacts/Release
+          notarize() {
+            xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" --wait --timeout 30m 2>&1 | tee notary.log
+            if ! grep -q "status: Accepted" notary.log; then
+              ID=$(awk '/^ *id:/{print $2; exit}' notary.log)
+              [ -n "$ID" ] && xcrun notarytool log "$ID" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" || true
+              echo "Notarisierung fehlgeschlagen: $1"; exit 1
+            fi
+          }
+          # Installer und Uninstaller (die Plugin-Bundles im Installer sind damit ebenfalls notarisiert)
+          for pkg in dist/Scrape-Installer.pkg dist/Scrape-Uninstaller.pkg; do
+            notarize "$pkg"
+            xcrun stapler staple "$pkg"
+          done
+          # Pruefen
+          spctl -a -vvv -t install dist/Scrape-Installer.pkg
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
