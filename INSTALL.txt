@@ -15,8 +15,7 @@ REQUIREMENTS
 
 INSTALL
 1. Download "Scrape-Installer.pkg" and double-click it.
-2. If macOS says it was not opened: System Settings > Privacy & Security > "Open Anyway".
-3. Restart your DAW and rescan plug-ins. Scrape is an instrument (VST3, AU, CLAP).
+2. Restart your DAW and rescan plug-ins. Scrape is an instrument (VST3, AU, CLAP).
 
 FIRST RECORDING
 - Browser sound: macOS asks for permission to record audio. Allow it.
@@ -38,8 +37,7 @@ VORAUSSETZUNGEN
 
 INSTALLATION
 1. "Scrape-Installer.pkg" laden und doppelklicken.
-2. Falls macOS meldet, es wurde nicht geöffnet: Systemeinstellungen > Datenschutz & Sicherheit > "Trotzdem öffnen".
-3. DAW neu starten und Plugins neu scannen. Scrape ist ein Instrument.
+2. DAW neu starten und Plugins neu scannen. Scrape ist ein Instrument.
 
 ERSTE AUFNAHME
 - Browser-Ton: macOS fragt nach der Erlaubnis, Audio aufzunehmen. Erlauben.
