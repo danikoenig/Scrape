@@ -127,8 +127,8 @@ T = {
    "All parameters can be automated in the DAW. Your sample, trim, slices and settings are saved with the project.",
  ],
  "install": "Install",
- "install_text": ("Download <b>Scrape-Installer.pkg</b> from github.com/danikoenig/Scrape/releases and double-click it. macOS blocks it the first time: "
-                  "System Settings &gt; Privacy &amp; Security &gt; <i>Open Anyway</i>. The installer puts Scrape in the VST3, Components and CLAP folders. "
+ "install_text": ("Download <b>Scrape-Installer.pkg</b> from github.com/danikoenig/Scrape/releases and double-click it. "
+                  "The installer puts Scrape in the VST3, Components and CLAP folders. "
                   "Restart the DAW and rescan the plugins. Scrape is an instrument. To remove everything, use Scrape-Uninstaller.pkg. "
                   "Requirements: Apple Silicon Mac (M1 or newer), macOS 11 or newer."),
 },
@@ -221,8 +221,8 @@ T = {
    "Alle Parameter lassen sich in der DAW automatisieren. Sample, Trim, Slices und Einstellungen werden mit dem Projekt gespeichert.",
  ],
  "install": "Installation",
- "install_text": ("<b>Scrape-Installer.pkg</b> von github.com/danikoenig/Scrape/releases laden und doppelklicken. macOS blockiert es beim ersten Mal: "
-                  "Systemeinstellungen &gt; Datenschutz &amp; Sicherheit &gt; <i>Trotzdem öffnen</i>. Der Installer legt Scrape in die Ordner VST3, Components und CLAP. "
+ "install_text": ("<b>Scrape-Installer.pkg</b> von github.com/danikoenig/Scrape/releases laden und doppelklicken. "
+                  "Der Installer legt Scrape in die Ordner VST3, Components und CLAP. "
                   "DAW neu starten und Plugins neu scannen. Scrape ist ein Instrument. Zum Entfernen Scrape-Uninstaller.pkg benutzen. "
                   "Voraussetzungen: Mac mit Apple Silicon (M1 oder neuer), macOS 11 oder neuer."),
 },
