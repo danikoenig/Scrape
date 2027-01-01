@@ -18,9 +18,10 @@ INSTALL
 2. Restart your DAW and rescan plug-ins. Scrape is an instrument (VST3, AU, CLAP).
 
 FIRST RECORDING
-- Browser sound: macOS asks for permission to record audio. Allow it.
-  If you use a DAW and nothing is recorded, check System Settings > Privacy & Security >
-  Screen & System Audio Recording and allow your DAW.
+- Browser sound: macOS only records it if your DAW has the permission (once per DAW):
+  1. System Settings > Privacy & Security > Screen & System Audio Recording
+  2. "System Audio Recording Only": click +, add your DAW and switch it on
+  3. Quit the DAW completely and start it again
 - Other apps (Spotify, Safari ...): send their sound to an audio input (e.g. a loopback), hide the
   browser with the BROWSER button and choose that input in the source menu. See the manual.
 
@@ -40,9 +41,10 @@ INSTALLATION
 2. DAW neu starten und Plugins neu scannen. Scrape ist ein Instrument.
 
 ERSTE AUFNAHME
-- Browser-Ton: macOS fragt nach der Erlaubnis, Audio aufzunehmen. Erlauben.
-  Wird in der DAW nichts aufgenommen: Systemeinstellungen > Datenschutz & Sicherheit >
-  Bildschirm- & Systemaudioaufnahme, dort die DAW erlauben.
+- Browser-Ton: macOS nimmt ihn nur auf, wenn deine DAW die Erlaubnis hat (einmal pro DAW):
+  1. Systemeinstellungen > Datenschutz & Sicherheit > Aufnahme von Bildschirm & Systemaudio
+  2. "Nur Aufnahme von Systemaudio": auf + klicken, deine DAW hinzufügen und einschalten
+  3. Die DAW ganz beenden und neu starten
 - Andere Programme (Spotify, Safari ...): deren Ton auf einen Audio-Eingang schicken (z. B. Loopback),
   den Browser mit dem Button BROWSER ausblenden und den Eingang im Quellen-Menü wählen. Siehe Handbuch.
 

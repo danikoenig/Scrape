@@ -23,6 +23,14 @@ public:
     bool isActive() const;
     juce::String getStatus() const;
 
+    // Sekunden, in denen die abgegriffene Seite seit start() wirklich Ton ausgegeben hat
+    double getPagePlayingSeconds() const;
+
+    // Die App, der macOS die Aufnahme erlauben muss (die DAW, nicht das Plugin), z.B. "Ableton Live 12 Suite"
+    static juce::String getHostAppName();
+    // Systemeinstellungen > Datenschutz & Sicherheit > Aufnahme von Bildschirm & Systemaudio
+    static void openPrivacySettings();
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;

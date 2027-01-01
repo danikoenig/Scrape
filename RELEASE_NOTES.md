@@ -1,3 +1,18 @@
+## Scrape 2.0.0
+
+**Silent recordings explained and easy to fix.** macOS only records the browser sound if your DAW has the permission for system audio, and it usually does not ask for it.
+
+- If the page plays but macOS delivers only silence, Scrape now shows a note with the three steps, the name of your DAW and a button that opens the right settings page
+- A completely silent take is no longer saved, and it no longer replaces the sample you already have
+
+**New menu (three lines, top right)**
+
+- **Themes:** Init, Light Gray, Dark, Colorblind
+- **Keyboard range:** put slice 1 on another key, for example C3 if you play a small keyboard. With Learn you just press the key. The start value for new instances is shared with Keeper, CHOP, Chopper and Repetitor
+- **INIT:** sample, slices and all knobs back to start. Your recordings stay in ~/Music/Scrape
+
+Projects made with older versions open as before. Manuals (EN and DE), install notes and README are updated.
+
 ## Scrape 1.9.4
 
 - Manuals (EN and DE) updated: window size and start page as in 1.9.2 / 1.9.3

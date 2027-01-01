@@ -314,6 +314,25 @@ void ScrapeProcessor::clearSample()
     sendChangeMessage();
 }
 
+void ScrapeProcessor::initAll()
+{
+    if (capturing)
+        return;
+    stopPlayback();
+    sliceOn = false;
+    sliceType = 0;
+    sliceSens = 0.5f;
+    sliceCount = 8;
+    exportNormalize = true;
+    keyRange.set (KeyRange::readDefault());
+    permissionHint = false;
+    for (auto* prm : getParameters())
+        prm->setValueNotifyingHost (prm->getDefaultValue());
+    clearSample();
+    resultStatus = "Everything is back to start. Your recordings are still in ~/Music/Scrape.";
+    sendChangeMessage();
+}
+
 WaveformPeaks ScrapeProcessor::getPeaks() const
 {
     const juce::ScopedLock sl (peaksLock);
@@ -657,6 +676,7 @@ void ScrapeProcessor::updateEffectiveRoot()
 void ScrapeProcessor::setCaptureSource (CaptureSource s)
 {
     captureSource = (int) s;
+    permissionHint = false;
     sendChangeMessage();
 }
 
@@ -666,6 +686,7 @@ void ScrapeProcessor::setInputChoice (const juce::String& device, int firstChann
     inputChannel = firstChannel;
     inputCount = numChannels;
     captureSource = (int) CaptureSource::input;
+    permissionHint = false;
     sendChangeMessage();
 }
 
@@ -675,6 +696,8 @@ void ScrapeProcessor::startRecording()
         return;
 
     capturing = true;
+    permissionHint = false;
+    permissionHintShown = false;
     resultStatus = {};
     pageStatus = {};
     recorder.begin();
@@ -699,6 +722,19 @@ void ScrapeProcessor::startRecording()
         onArmPage (true);
 
     sendChangeMessage();
+}
+
+void ScrapeProcessor::updatePermissionHint()
+{
+    if (! capturing || getCaptureSource() != CaptureSource::tap)
+        return;
+    if (recorder.gotAnyAudio())
+        permissionHint = false;
+    else if (tap.getPagePlayingSeconds() >= 2.0 && recorder.getSeconds() >= 2.0 && ! permissionHintShown)
+    {
+        permissionHint = true;
+        permissionHintShown = true;   // pro Aufnahme nur einmal, damit CLOSE wirkt
+    }
 }
 
 void ScrapeProcessor::stopRecording()
@@ -726,6 +762,14 @@ void ScrapeProcessor::finishRecording()
     {
         resultStatus = recorder.gotAnyAudio() ? "Recording too short"
                                               : "Nothing recorded. Start playback in the page first, or try the other source.";
+        return;
+    }
+
+    // Nur digitale Stille: nicht speichern und das vorhandene Sample nicht ersetzen
+    if (buf.getMagnitude (0, buf.getNumSamples()) < 1.0e-6f)
+    {
+        resultStatus = permissionHint ? "Nothing recorded: macOS blocks the sound."
+                                      : "Nothing recorded: the take was silent.";
         return;
     }
 
@@ -767,6 +811,8 @@ juce::String ScrapeProcessor::getStatusText() const
         juce::String s = getCaptureSource() == CaptureSource::input ? input.getStatus()
                        : getCaptureSource() == CaptureSource::tap ? tap.getStatus()
                        : (pageStatus.isNotEmpty() ? pageStatus : juce::String ("Capturing page audio"));
+        if (permissionHint)
+            return "macOS blocks the sound. Press REC to stop, then follow the steps below.";
         if (recorder.getSeconds() > 2.0 && ! recorder.gotAnyAudio())
             s += getCaptureSource() == CaptureSource::input ? ". No signal yet: is the page playing and routed to this input?"
                                                             : ". No browser sound yet. Is the page playing? If it stays silent, pick an audio input in the source menu "
@@ -775,6 +821,8 @@ juce::String ScrapeProcessor::getStatusText() const
             s += ". Silence for " + juce::String ((int) recorder.getSilentSeconds()) + " s";
         return s;
     }
+    if (keyRange.isLearning())
+        return "Play the key for slice 1 on your keyboard.";
     return resultStatus;
 }
 
@@ -902,7 +950,7 @@ void ScrapeProcessor::startVoice (int note, int midiVelocity, const SampleData* 
     int sliceIdx = -1;
     if (sliceOn.load() && note >= 0)
     {
-        sliceIdx = note - sliceFirstKey.load();
+        sliceIdx = note - keyRange.note();
         if (sliceIdx < 0 || sliceIdx >= sliceNum.load())
             return;
     }
@@ -1108,6 +1156,7 @@ void ScrapeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     buffer.clear();
 
     const int numSamples = buffer.getNumSamples();
+    keyRange.process (midi);   // Learn
 
     {
         const juce::SpinLock::ScopedTryLockType tl (sampleLock);
@@ -1121,7 +1170,7 @@ void ScrapeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (previewRequested.exchange (false) && s != nullptr)
             startVoice (-1, 100, s);
         if (const int ps = previewSliceReq.exchange (-1); ps >= 0 && s != nullptr)
-            startVoice (sliceFirstKey.load() + ps, 100, s);
+            startVoice (keyRange.note() + ps, 100, s);
 
         int pos = 0;
         for (const auto meta : midi)
@@ -1199,7 +1248,8 @@ void ScrapeProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("sliceType", sliceType.load(), nullptr);
     state.setProperty ("sliceSens", sliceSens.load(), nullptr);
     state.setProperty ("sliceCount", sliceCount.load(), nullptr);
-    state.setProperty ("sliceFirstKey", sliceFirstKey.load(), nullptr);
+    state.setProperty ("sliceFirstKey", keyRange.note(), nullptr);
+    state.setProperty ("theme", theme, nullptr);
     state.setProperty ("editorWidth", editorWidth, nullptr);
     state.setProperty ("editorHeight", editorHeight, nullptr);
     state.setProperty ("browserCollapsed", browserCollapsed, nullptr);
@@ -1231,7 +1281,8 @@ void ScrapeProcessor::setStateInformation (const void* data, int sizeInBytes)
         sliceType = (int) state.getProperty ("sliceType", 0);
         sliceSens = (float) (double) state.getProperty ("sliceSens", 0.5);
         sliceCount = (int) state.getProperty ("sliceCount", 8);
-        sliceFirstKey = (int) state.getProperty ("sliceFirstKey", 36);
+        keyRange.set ((int) state.getProperty ("sliceFirstKey", KeyRange::standard));
+        theme = juce::jlimit (0, 3, (int) state.getProperty ("theme", 0));
         editorWidth = juce::jlimit (1280, 2600, (int) state.getProperty ("editorWidth", 1280));
         editorHeight = juce::jlimit (780, 1500, (int) state.getProperty ("editorHeight", 780));
         browserCollapsed = (bool) state.getProperty ("browserCollapsed", false);

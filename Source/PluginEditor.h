@@ -35,11 +35,6 @@ public:
         sens.setSliderStyle (juce::Slider::LinearHorizontal);
         sens.setTextBoxStyle (juce::Slider::TextBoxRight, false, 38, 20);
         sens.setRange (0.0, 99.0, 1.0);
-        sens.setColour (juce::Slider::trackColourId, ShooterColours::delayCol);
-        sens.setColour (juce::Slider::thumbColourId, ShooterColours::text);
-        sens.setColour (juce::Slider::backgroundColourId, ShooterColours::knobTrack);
-        sens.setColour (juce::Slider::textBoxTextColourId, ShooterColours::text);
-        sens.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
         sens.setTooltip ("Slice sensitivity: more slices with higher values. Moving it switches the slice mode on.");
         sens.onValueChange = [this]
         {
@@ -59,8 +54,6 @@ public:
         keyUp.onClick   = [this] { step (1); };
 
         keyLabel.setJustificationType (juce::Justification::centred);
-        keyLabel.setFont (juce::FontOptions (11.5f, juce::Font::bold));
-        keyLabel.setColour (juce::Label::textColourId, ShooterColours::text);
         keyLabel.setTooltip ("Keys of the slices: the first slice plays on the first key, every further slice on the next key");
         addAndMakeVisible (keyLabel);
         refresh();
@@ -83,10 +76,23 @@ public:
             keyLabel.setText (t, juce::dontSendNotification);
     }
 
+    void lookAndFeelChanged() override
+    {
+        SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
+        sens.setColour (juce::Slider::trackColourId, delayCol);
+        sens.setColour (juce::Slider::thumbColourId, text);
+        sens.setColour (juce::Slider::backgroundColourId, knobTrack);
+        sens.setColour (juce::Slider::textBoxTextColourId, text);
+        sens.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        keyLabel.setFont (F (11.5f, juce::Font::bold));
+        keyLabel.setColour (juce::Label::textColourId, text);
+    }
+
     void paint (juce::Graphics& g) override
     {
-        g.setColour (ShooterColours::textDim);
-        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
+        g.setColour (textDim);
+        g.setFont (F (10.0f, juce::Font::bold));
         g.drawText ("SENS", 0, 0, 52, getHeight(), juce::Justification::centredLeft);
         g.drawText ("KEYS", keyDown.getX() - 36, 0, 34, getHeight(), juce::Justification::centredRight);
     }
@@ -151,6 +157,28 @@ private:
     bool dragStarted = false;
 };
 
+// Drei-Linien-Button oben rechts (Themes, Tastenbereich, INIT), wie bei den anderen Plugins
+class MenuButton : public juce::Button
+{
+public:
+    MenuButton() : juce::Button ("menu") {}
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+};
+
+// Hinweis ueber der Wellenform: macOS liefert nur Stille, weil der DAW die Erlaubnis fehlt
+class PermissionHint : public juce::Component
+{
+public:
+    PermissionHint();
+    void setAppName (const juce::String& n) { appName = n; repaint(); }
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    std::function<void()> onOpen, onClose;
+private:
+    juce::String appName;
+    juce::TextButton openButton { "OPEN SETTINGS" }, closeButton { "CLOSE" };
+};
+
 class ScrapeEditor : public juce::AudioProcessorEditor,
                      public juce::FileDragAndDropTarget,
                      private juce::ChangeListener,
@@ -196,6 +224,10 @@ private:
     juce::Label timeLabel, statusLabel;
     LevelBar levelBar;
     juce::TextButton sourceButton;         // Menue: TAP, PAGE oder Input-Kanalpaar
+    MenuButton menuButton;
+    void showMainMenu();
+    void applyTheme();
+    int shownTheme = -1, shownFirstKey = -1;
     void showSourceMenu();
     void updateSourceLabel();
     juce::TextButton playButton { "PLAY" };
@@ -211,6 +243,7 @@ private:
     juce::TextButton browserButton { "BROWSER" };   // Browser auf- / zuklappen
     void applyBrowserState();
     SliceBar sliceBar;
+    PermissionHint permissionHint;
 
     Knob kStart, kLength, kTranspose, kVelocity, kGain;
     Knob kAttack, kHold, kDecay, kRelease;

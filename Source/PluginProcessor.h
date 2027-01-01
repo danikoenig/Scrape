@@ -11,6 +11,7 @@
 #include "ProcessTap.h"
 #include "InputCapture.h"
 #include "Slicer.h"
+#include "KeyRange.h"
 
 namespace ParamIDs
 {
@@ -96,6 +97,9 @@ public:
     void clearSample();
     void trimToRegion();          // schneidet das Sample dauerhaft auf Start/Length zu
     bool isTrimmed() const;       // true, wenn Start/Length den ganzen Take umfassen
+    void initAll();               // INIT: Sample, Slices, Root und alle Regler zurueck. Theme, Fenster, Seite und Aufnahmequelle bleiben
+    void say (const juce::String& s)      { resultStatus = s; }
+    int theme = 0;                // siehe Theme.h
     bool hasSample() const                { return loadedNumSamples.load() > 0; }
     double getSampleSeconds() const       { return loadedNumSamples.load() / juce::jmax (1.0, loadedSampleRate.load()); }
     // Laenge des gewaehlten Ausschnitts in Sekunden
@@ -121,6 +125,10 @@ public:
     int  getInputChannel() const          { return inputChannel; }
     int  getInputChannelCount() const     { return inputCount; }
     juce::String getStatusText() const;
+    // true, wenn die Seite spielt, macOS aber nur Stille liefert: der DAW fehlt die Erlaubnis fuer Systemaudio
+    bool isPermissionHintVisible() const  { return permissionHint; }
+    void updatePermissionHint();          // regelmaessig aus dem Editor
+    void dismissPermissionHint()          { permissionHint = false; }
     void setPageStatus (const juce::String& s) { pageStatus = s; }
     std::function<void (bool)> onArmPage;   // Editor schaltet das JavaScript der Seite scharf / aus
 
@@ -136,7 +144,7 @@ public:
     void   redetectRoot();
 
     //==========================================================================
-    // Slice-Mode: jede Taste ab sliceFirstKey spielt einen Slice des Ausschnitts, in Originalhoehe
+    // Slice-Mode: jede Taste ab keyRange.note() spielt einen Slice des Ausschnitts, in Originalhoehe
     bool  isSliceOn() const               { return sliceOn.load(); }
     void  setSliceOn (bool b)             { sliceOn = b; if (! b) selectedSlice = -1; updateSlices (true); sendChangeMessage(); }
     int   getSliceType() const            { return sliceType.load(); }       // 0 = Transienten, 1 = gleich lang
@@ -145,8 +153,9 @@ public:
     void  setSliceSens (float s)          { sliceSens = s; updateSlices (true); }
     int   getSliceCount() const           { return sliceCount.load(); }      // nur bei "gleich lang"
     void  setSliceCount (int c)           { sliceCount = juce::jlimit (2, Slicer::maxSlices, c); updateSlices (true); }
-    int   getSliceFirstKey() const        { return sliceFirstKey.load(); }
-    void  setSliceFirstKey (int k)        { sliceFirstKey = juce::jlimit (0, 127 - Slicer::maxSlices, k); }
+    int   getSliceFirstKey() const        { return keyRange.note(); }
+    void  setSliceFirstKey (int k)        { keyRange.set (k); }
+    KeyRange keyRange;                    // Taste von Slice 1 (Standard C1), Menue oben rechts
     int   getNumSlices() const            { return sliceNum.load(); }
     std::vector<int> getSliceBounds() const;   // absolute Samples: Starts und am Ende das Ende des Ausschnitts
     int   getSliceSerial() const          { return sliceSerial.load(); }
@@ -254,7 +263,6 @@ private:
     std::atomic<int>   sliceType { 0 };
     std::atomic<float> sliceSens { 0.5f };
     std::atomic<int>   sliceCount { 8 };
-    std::atomic<int>   sliceFirstKey { 36 };    // C1 (C3 = 60)
     std::atomic<int>   sliceNum { 0 };
     std::atomic<int>   sliceSerial { 0 };
     std::atomic<int>   sampleSerial { 0 };
@@ -279,6 +287,7 @@ private:
     std::atomic<int> captureSource { (int) CaptureSource::tap };
     bool capturing = false;
     juce::String pageStatus, resultStatus;
+    bool permissionHint = false, permissionHintShown = false;
 
     std::atomic<float>* p[18] {};
     enum P { pStart, pLength, pTranspose, pPitchAmt, pPitchDecay, pAttack, pHold, pDecay, pRelease,

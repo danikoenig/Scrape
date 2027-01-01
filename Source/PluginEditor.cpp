@@ -2,14 +2,12 @@
 #include "Colours.h"
 #include <cmath>
 
-using namespace ShooterColours;
 
 namespace
 {
     constexpr int minW = 1280, minH = 780;   // nur groesser ziehbar: so bleiben die Knoepfe gut greifbar (Verhaeltnis etwa 16:9.5)
     constexpr int margin = 14;
     constexpr int headerH = 44;
-    const juce::Colour recRed { 0xffff4d5e };
 
     juce::String formatTime (double s)
     {
@@ -21,11 +19,12 @@ namespace
 //==============================================================================
 void RecButton::paintButton (juce::Graphics& g, bool over, bool)
 {
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
     auto r = getLocalBounds().toFloat().reduced (3.0f);
     const bool on = getToggleState();
     g.setColour (on ? recRed.withAlpha (0.22f) : inset);
     g.fillEllipse (r);
-    g.setColour (on ? recRed : (over ? ShooterColours::text : cardBorder.brighter (0.35f)));
+    g.setColour (on ? recRed : (over ? text : cardBorder.brighter (0.35f)));
     g.drawEllipse (r, 2.5f);
     g.setColour (recRed);
     if (on)
@@ -34,8 +33,22 @@ void RecButton::paintButton (juce::Graphics& g, bool over, bool)
         g.fillEllipse (juce::Rectangle<float> (30.0f, 30.0f).withCentre (r.getCentre()));
 }
 
+void MenuButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (over || down ? cardBorder : inset);
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (cardBorder.brighter (0.15f));
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    g.setColour (text);
+    for (int i = -1; i <= 1; ++i)
+        g.fillRect (juce::Rectangle<float> (16.0f, 2.0f).withCentre ({ r.getCentreX(), r.getCentreY() + 5.0f * (float) i }));
+}
+
 void LevelBar::paint (juce::Graphics& g)
 {
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
     auto r = getLocalBounds().toFloat();
     g.setColour (inset);
     g.fillRoundedRectangle (r, 3.0f);
@@ -48,6 +61,7 @@ void LevelBar::paint (juce::Graphics& g)
 
 void RootPill::paint (juce::Graphics& g)
 {
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
     auto r = getLocalBounds().toFloat();
     const bool hover = isMouseOver();
     g.setColour (hover ? cardBorder : inset);
@@ -56,18 +70,19 @@ void RootPill::paint (juce::Graphics& g)
     g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
     auto t = getLocalBounds().reduced (10, 0);
     g.setColour (textDim);
-    g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+    g.setFont (F (10.0f, juce::Font::bold));
     g.drawText ("ROOT", t.removeFromLeft (34), juce::Justification::centredLeft);
     g.setColour (dim ? textDim : accent2);
-    g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    g.setFont (F (14.0f, juce::Font::bold));
     g.drawText (noteText, t.removeFromLeft (38), juce::Justification::centredLeft);
     g.setColour (textDim);
-    g.setFont (juce::FontOptions (10.0f));
+    g.setFont (F (10.0f));
     g.drawText (modeText, t, juce::Justification::centredRight);
 }
 
 void DragPill::paint (juce::Graphics& g)
 {
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
     auto r = getLocalBounds().toFloat().reduced (0.5f);
     const bool ready = processor.hasSample();
     const bool hover = isMouseOver();
@@ -83,7 +98,7 @@ void DragPill::paint (juce::Graphics& g)
             g.fillEllipse (r.getX() + 14.0f + (float) j * 6.0f, r.getCentreY() - 8.0f + (float) i * 7.0f, 3.2f, 3.2f);
 
     g.setColour (ready ? text : textDim);
-    g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    g.setFont (F (11.5f, juce::Font::bold));
     juce::String label = "DRAG SAMPLE  (WAV)";
     if (processor.isSliceOn() && processor.getNumSlices() > 0)
     {
@@ -138,14 +153,64 @@ void DragPill::mouseUp (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+PermissionHint::PermissionHint()
+{
+    openButton.getProperties().set ("fill", ShooterColours::accent.toString());
+    openButton.setToggleState (true, juce::dontSendNotification);
+    openButton.setTooltip ("Opens System Settings > Privacy & Security > Screen & System Audio Recording");
+    openButton.onClick  = [this] { if (onOpen)  onOpen(); };
+    closeButton.onClick = [this] { if (onClose) onClose(); };
+    addAndMakeVisible (openButton);
+    addAndMakeVisible (closeButton);
+}
+
+void PermissionHint::paint (juce::Graphics& g)
+{
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
+    auto r = getLocalBounds().toFloat();
+    g.setColour (card);
+    g.fillRoundedRectangle (r, 8.0f);
+    g.setColour (accent);
+    g.drawRoundedRectangle (r.reduced (0.75f), 8.0f, 1.5f);
+
+    auto t = getLocalBounds().reduced (14, 8);
+    t.removeFromBottom (28);
+    g.setColour (text);
+    g.setFont (F (13.5f, juce::Font::bold));
+    g.drawFittedText ("macOS does not let " + appName + " record the browser sound", t.removeFromTop (20), juce::Justification::centredLeft, 1, 0.8f);
+    g.setColour (text.withAlpha (0.8f));
+    g.setFont (F (12.0f));
+    const int lineH = juce::jlimit (15, 20, t.getHeight() / 3);
+    for (const auto& line : { juce::String ("1.  Open the settings, go to \"System Audio Recording Only\" and click +"),
+                              "2.  Add " + appName + " and switch it on",
+                              "3.  Quit " + appName + " completely and start it again" })
+        g.drawFittedText (line, t.removeFromTop (lineH), juce::Justification::centredLeft, 1, 0.8f);
+}
+
+void PermissionHint::resized()
+{
+    auto r = getLocalBounds().reduced (14, 8).removeFromBottom (26);
+    openButton.setBounds (r.removeFromLeft (150));
+    r.removeFromLeft (8);
+    closeButton.setBounds (r.removeFromLeft (70));
+}
+
+//==============================================================================
 ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     : AudioProcessorEditor (&p), processor (p), browser (p), waveform (p), dragPill (p), sliceBar (p)
 {
+    using namespace ShooterColours;   // Rollen, siehe Theme.h
+    lnf.setTheme (processor.theme);
     setLookAndFeel (&lnf);
 
     addAndMakeVisible (browser);
     addAndMakeVisible (waveform);
     waveform.onTrimChanged = [this] { processor.redetectRoot(); };
+
+    permissionHint.setAppName (ProcessTap::getHostAppName());
+    permissionHint.onOpen  = [] { ProcessTap::openPrivacySettings(); };
+    permissionHint.onClose = [this] { processor.dismissPermissionHint(); };
+    addChildComponent (permissionHint);
 
     // Aufnahme
     recButton.setClickingTogglesState (false);
@@ -157,19 +222,15 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     };
     addAndMakeVisible (recButton);
 
-    timeLabel.setFont (juce::FontOptions (28.0f, juce::Font::bold));
-    timeLabel.setColour (juce::Label::textColourId, text);
     timeLabel.setJustificationType (juce::Justification::centredLeft);
     timeLabel.setText ("00:00.0", juce::dontSendNotification);
     addAndMakeVisible (timeLabel);
 
-    statusLabel.setFont (juce::FontOptions (11.0f));
-    statusLabel.setColour (juce::Label::textColourId, textDim);
     statusLabel.setJustificationType (juce::Justification::topLeft);
     addAndMakeVisible (statusLabel);
     addAndMakeVisible (levelBar);
 
-    sourceButton.setTooltip ("Where the sound comes from. BROWSER: the sound of the built-in browser (macOS asks once for audio capture). "
+    sourceButton.setTooltip ("Where the sound comes from. BROWSER: the sound of the built-in browser (macOS has to allow your DAW to record system audio). "
                              "IN: any audio input, e.g. a loopback channel pair, if BROWSER does not work for you.");
     sourceButton.onClick = [this] { if (! processor.isRecording()) showSourceMenu(); };
     addAndMakeVisible (sourceButton);
@@ -243,6 +304,10 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     addAndMakeVisible (browserButton);
     addAndMakeVisible (sliceBar);
 
+    menuButton.setTooltip ("Themes, keyboard range of the slices, INIT");
+    menuButton.onClick = [this] { showMainMenu(); };
+    addAndMakeVisible (menuButton);
+
     reverseButton.getProperties().set ("style", "block");
     reverseButton.getProperties().set ("accent", accent.toString());
     reverseButton.setTooltip ("Play the trimmed part backwards");
@@ -278,7 +343,7 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     kRelease.slider.setTooltip ("Off = one-shot: the sample plays to the end even after you let go of the key");
     kHold.slider.setTooltip ("How long the sample stays at full level before Decay starts. Works only when Decay is set (Decay Off = no fade out).");
 
-    mRec   = { "RECORD",        recRed, {} };
+    mRec   = { "RECORD",        ShooterColours::clip, {} };
     mPlay  = { "PLAYBACK",      accent, {} };
     mAmp   = { "AMP",           env,    {} };
     mPitch = { "PITCH + TONE",  delayCol, {} };
@@ -299,6 +364,7 @@ ScrapeEditor::ScrapeEditor (ScrapeProcessor& p)
     setResizeLimits (minW, minH, 2600, 1500);
     setSize (juce::jlimit (minW, 2600, processor.editorWidth), juce::jlimit (minH, 1500, processor.editorHeight));
     updateInfo();
+    applyTheme();
     startTimerHz (30);
 }
 
@@ -315,6 +381,7 @@ ScrapeEditor::~ScrapeEditor()
 //==============================================================================
 void ScrapeEditor::paint (juce::Graphics& g)
 {
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
     g.setGradientFill (juce::ColourGradient (bgTop, 0.0f, 0.0f, bgBottom, 0.0f, (float) getHeight(), false));
     g.fillAll();
 
@@ -329,14 +396,14 @@ void ScrapeEditor::paint (juce::Graphics& g)
         }
     }
     g.setColour (text);
-    g.setFont (juce::FontOptions (32.0f, juce::Font::bold));
-    const juce::FontOptions titleFont (32.0f, juce::Font::bold);
+    g.setFont (F (32.0f, juce::Font::bold));
+    const auto titleFont = F (32.0f, juce::Font::bold);
     juce::GlyphArrangement ga;
-    ga.addLineOfText (juce::Font (titleFont), "SCRAPE", 0.0f, 0.0f);
+    ga.addLineOfText (titleFont, "SCRAPE", 0.0f, 0.0f);
     const int titleW = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
     g.drawText ("SCRAPE", logoArea.getX() + 44, logoArea.getY(), titleW + 4, logoArea.getHeight(), juce::Justification::centredLeft);
     g.setColour (textDim);
-    g.setFont (juce::FontOptions (11.0f));
+    g.setFont (F (11.0f));
     g.drawText (juce::String (juce::CharPointer_UTF8 ("by Dani Koenig  \xc2\xb7  v")) + JucePlugin_VersionString,
                 logoArea.getX() + 44 + titleW + 8, logoArea.getY(), 200, logoArea.getHeight() - 7, juce::Justification::bottomLeft);
 
@@ -349,10 +416,10 @@ void ScrapeEditor::paint (juce::Graphics& g)
         g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
         if (m != &mRec)
         {
-            g.setColour (m->colour);
+            g.setColour (TH.role (m->colour));
             g.fillEllipse (r.getX() + 14.0f, r.getY() + 12.0f, 7.0f, 7.0f);
             g.setColour (text);
-            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.setFont (F (12.0f, juce::Font::bold));
             g.drawText (m->title, (int) r.getX() + 28, (int) r.getY() + 7, 160, 18, juce::Justification::centredLeft);
         }
     }
@@ -368,6 +435,8 @@ void ScrapeEditor::resized()
     // Header
     auto header = r.removeFromTop (headerH);
     logoArea = header.removeFromLeft (400);
+    menuButton.setBounds (header.removeFromRight (34).reduced (0, 9));
+    header.removeFromRight (10);
     chromaticButton.setBounds (header.removeFromRight (118).reduced (0, 7));
     header.removeFromRight (10);
     polyButton.setBounds (header.removeFromRight (96).reduced (0, 7));
@@ -418,6 +487,7 @@ void ScrapeEditor::resized()
     right.removeFromTop (8);
     waveform.setBounds (right.removeFromTop (124 + juce::jmax (0, (getHeight() - minH) * 2 / 5)));
     right.removeFromTop (6);
+    permissionHint.setBounds (waveform.getBounds());
     sliceBar.setBounds (right.removeFromTop (26));
     right.removeFromTop (8);
 
@@ -488,8 +558,66 @@ void ScrapeEditor::changeListenerCallback (juce::ChangeBroadcaster*)
     updateInfo();
 }
 
+void ScrapeEditor::applyTheme()
+{
+    shownTheme = processor.theme;
+    lnf.setTheme (shownTheme);
+    SCRAPE_THEME (lnf.theme())
+    sendLookAndFeelChange();
+    frameOverlay.setFrameColour (TH.frame);
+    timeLabel.setFont (F (28.0f, juce::Font::bold));
+    statusLabel.setFont (F (11.0f));
+    statusLabel.setColour (juce::Label::textColourId, textDim);
+    for (auto* k : { &kStart, &kLength, &kTranspose, &kVelocity, &kGain, &kAttack, &kHold, &kDecay, &kRelease,
+                     &kPitchAmt, &kPitchDecay, &kTone, &kLowCut, &kHighCut })
+    {
+        k->label.setFont (F (9.5f, juce::Font::bold));
+        k->label.setColour (juce::Label::textColourId, textDim);
+    }
+    repaint();
+}
+
+void ScrapeEditor::showMainMenu()
+{
+    juce::PopupMenu m;
+    m.setLookAndFeel (&lnf);
+    m.addSectionHeader ("THEME");
+    for (int i = 0; i < ScrapeTheme::count; ++i)
+        m.addItem (i + 1, ScrapeTheme::get (i).name, true, i == processor.theme);
+    m.addSeparator();
+    processor.keyRange.addTo (m, "Slice 1", &lnf);
+    m.addSeparator();
+    m.addItem (60, "INIT: everything back to start (sample, slices, all knobs)", ! processor.isRecording());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuButton).withMinimumWidth (180),
+                     [safe = juce::Component::SafePointer<ScrapeEditor> (this)] (int r)
+                     {
+                         if (safe == nullptr || r <= 0) return;
+                         auto& proc = safe->processor;
+                         if (const auto t = proc.keyRange.handle (r, "Slice 1"); t.isNotEmpty())
+                             proc.say (t);
+                         else if (r == 60)
+                         {
+                             proc.initAll();
+                             safe->normalizeButton.setToggleState (proc.exportNormalize, juce::dontSendNotification);
+                         }
+                         else if (r <= ScrapeTheme::count)
+                             proc.theme = r - 1;
+                     });
+}
+
 void ScrapeEditor::timerCallback()
 {
+    if (processor.theme != shownTheme)
+        applyTheme();
+    if (const int k = processor.getSliceFirstKey(); k != shownFirstKey)
+    {
+        if (shownFirstKey >= 0)
+            processor.say ("SLICE 1 ON " + KeyRange::name (k));
+        shownFirstKey = k;
+        waveform.repaint();
+    }
+    SCRAPE_THEME (lnf.theme())
+
     const bool rec = processor.isRecording();
     // Aufnahme beendet: die Seite anhalten, damit man gleich mit dem Sample arbeiten kann
     if (wasRecording && ! rec)
@@ -527,6 +655,9 @@ void ScrapeEditor::timerCallback()
         timeLabel.setColour (juce::Label::textColourId, processor.hasSample() ? text : textDim);
         levelBar.setValue (processor.getOutputPeak());
     }
+
+    processor.updatePermissionHint();
+    permissionHint.setVisible (processor.isPermissionHintVisible());
 
     const auto status = processor.getStatusText();
     if (statusLabel.getText() != status)
@@ -587,7 +718,7 @@ namespace
             {
                 auto& b = noteButtons[i];
                 b.setButtonText (names[i]);
-                b.getProperties().set ("fill", accent.toString());
+                b.getProperties().set ("fill", ShooterColours::accent.toString());
                 b.onClick = [this, i] { note = i; apply(); };
                 addAndMakeVisible (b);
             }
@@ -597,7 +728,6 @@ namespace
             octUp.onClick   = [this] { oct = juce::jmin (8, oct + 1);  apply(); };
             octLabel.setJustificationType (juce::Justification::centred);
             octLabel.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-            octLabel.setColour (juce::Label::textColourId, text);
             addAndMakeVisible (octLabel);
 
             detectButton.setTooltip ("Use the pitch found in the trimmed part");
@@ -613,9 +743,10 @@ namespace
 
         void paint (juce::Graphics& g) override
         {
+            SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
             g.fillAll (card);
             g.setColour (textDim);
-            g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            g.setFont (F (10.0f, juce::Font::bold));
             g.drawText ("ROOT NOTE: THIS KEY PLAYS THE ORIGINAL PITCH", 12, 6, getWidth() - 24, 14, juce::Justification::centredLeft);
         }
 

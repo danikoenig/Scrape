@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Scrape VERSION 1.9.4)
+project(Scrape VERSION 2.0.0)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -89,5 +89,5 @@ clap_juce_extensions_plugin(TARGET Scrape
     CLAP_FEATURES instrument sampler stereo)
 
 if(APPLE)
-    target_link_libraries(Scrape PRIVATE "-framework CoreAudio" "-framework AudioToolbox" "-framework Foundation")
+    target_link_libraries(Scrape PRIVATE "-framework CoreAudio" "-framework AudioToolbox" "-framework Foundation" "-framework AppKit")
 endif()

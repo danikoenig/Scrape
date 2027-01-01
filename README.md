@@ -16,8 +16,16 @@ Recordings are stored in `~/Music/Scrape`, exports in `~/Music/Scrape/Export`.
 
 ## Recording sources
 
-- Browser sound (direct): records the sound of the built-in browser (Core Audio process tap, macOS 14.2 or newer). macOS asks once for permission to record audio.
+- Browser sound (direct): records the sound of the built-in browser (Core Audio process tap, macOS 14.2 or newer). macOS only allows this if your DAW has the permission, and it usually does not ask: see below.
 - Audio input: any input channel pair, for example a loopback. Use it to sample other apps (Spotify, Safari ...): route the app to the input, hide the browser with the BROWSER button, pick the input in the source menu.
+
+## Silent recording? Allow your DAW (once)
+
+1. Open System Settings > Privacy & Security > Screen & System Audio Recording.
+2. Under "System Audio Recording Only", click + and add your DAW (Ableton Live, Bitwig Studio ...). Switch it on.
+3. Quit the DAW completely and start it again.
+
+Every DAW needs its own permission. If a recording stays silent, Scrape shows these steps and a button that opens the settings.
 
 ## Sampler
 

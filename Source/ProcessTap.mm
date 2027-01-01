@@ -3,6 +3,7 @@
 
 #if JUCE_MAC
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <CoreAudio/CoreAudio.h>
 #import <CoreAudio/AudioHardwareTapping.h>
@@ -129,6 +130,8 @@ struct ProcessTap::Impl : private juce::Timer
     std::vector<AudioObjectID> tapped;
     AudioStreamBasicDescription fmt {};
     bool running = false;
+    static constexpr int pollMs = 400;
+    int playingPolls = 0;
 
     std::vector<float> scratchL, scratchR;
     std::atomic<int> layoutBuffers { 0 }, layoutChannels { 0 }, chosenStart { -1 };
@@ -147,8 +150,9 @@ struct ProcessTap::Impl : private juce::Timer
         scratchL.assign (16384, 0.0f);
         scratchR.assign (16384, 0.0f);
         running = true;
+        playingPolls = 0;
         status = "Waiting for page audio. Start playback in the browser.";
-        startTimer (400);
+        startTimer (pollMs);
         refresh();
     }
 
@@ -176,6 +180,15 @@ struct ProcessTap::Impl : private juce::Timer
                     status = "Waiting for page audio. Start playback in the browser.";
                 return;
             }
+
+            // Spielt die Seite, waehrend der Tap steht? (fuer den Hinweis auf die fehlende macOS-Erlaubnis)
+            if (tapID != kAudioObjectUnknown)
+                for (auto o : procs)
+                    if (processIsRunningOutput (o))
+                    {
+                        ++playingPolls;
+                        break;
+                    }
 
             bool needRebuild = tapID == kAudioObjectUnknown;
             for (auto o : procs)
@@ -480,6 +493,33 @@ void ProcessTap::stop()
 {
     impl->stopAll();
     impl->status = "Idle";
+}
+
+double ProcessTap::getPagePlayingSeconds() const { return impl->playingPolls * Impl::pollMs / 1000.0; }
+
+juce::String ProcessTap::getHostAppName()
+{
+    // macOS prueft die Erlaubnis beim "verantwortlichen" Prozess. In Bitwig laeuft das Plugin in einem Hilfsprozess,
+    // verantwortlich ist dort Bitwig Studio selbst.
+    pid_t pid = getpid();
+    if (const auto resp = responsibleFn())
+        if (const pid_t r = resp (pid); r > 0)
+            pid = r;
+
+    // Name der .app im Programme-Ordner: so steht sie auch im Auswahldialog der Systemeinstellungen
+    if (NSRunningApplication* app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid])
+    {
+        NSString* name = app.bundleURL != nil ? app.bundleURL.lastPathComponent.stringByDeletingPathExtension : app.localizedName;
+        if (name.length > 0)
+            return juce::String::fromUTF8 (name.UTF8String);
+    }
+    return "your DAW";
+}
+
+void ProcessTap::openPrivacySettings()
+{
+    if (NSURL* url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"])
+        [[NSWorkspace sharedWorkspace] openURL:url];
 }
 
 bool ProcessTap::isActive() const { return impl->tapID != kAudioObjectUnknown; }

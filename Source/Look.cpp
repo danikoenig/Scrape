@@ -2,13 +2,16 @@
 #include "Colours.h"
 #include <cmath>
 
-using namespace ShooterColours;
 
 
 //==============================================================================
 // LookAndFeel
-ScrapeLookAndFeel::ScrapeLookAndFeel()
+ScrapeLookAndFeel::ScrapeLookAndFeel() { setTheme (0); }
+
+void ScrapeLookAndFeel::setTheme (int index)
 {
+    th = &ScrapeTheme::get (index);
+    SCRAPE_THEME (*th)
     setColour (juce::Slider::textBoxTextColourId, text);
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
@@ -28,7 +31,8 @@ ScrapeLookAndFeel::ScrapeLookAndFeel()
 void ScrapeLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                                         float startAngle, float endAngle, juce::Slider& s)
 {
-    const auto col = juce::Colour::fromString (s.getProperties().getWithDefault ("accent", accent.toString()).toString());
+    SCRAPE_THEME (*th)
+    const auto col = TH.role (s.getProperties().getWithDefault ("accent", ShooterColours::accent.toString()).toString());
     auto bounds = juce::Rectangle<int> (x, y, w, h).toFloat();
     const float size = juce::jmin (bounds.getWidth(), bounds.getHeight()) - 6.0f;
     auto r = juce::Rectangle<float> (size, size).withCentre (bounds.getCentre());
@@ -78,8 +82,9 @@ void ScrapeLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w
 
 juce::Label* ScrapeLookAndFeel::createSliderTextBox (juce::Slider& s)
 {
+    SCRAPE_THEME (*th)
     auto* l = LookAndFeel_V4::createSliderTextBox (s);
-    l->setFont (juce::FontOptions (11.5f));
+    l->setFont (F (11.5f));
     l->setColour (juce::Label::textColourId, text.withAlpha (0.9f));
     l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
@@ -92,6 +97,7 @@ juce::Label* ScrapeLookAndFeel::createSliderTextBox (juce::Slider& s)
 void ScrapeLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&,
                                             bool highlighted, bool down)
 {
+    SCRAPE_THEME (*th)
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
     const bool primary = (bool) b.getProperties().getWithDefault ("primary", false);
     if ((bool) b.getProperties().getWithDefault ("block", false))
@@ -106,7 +112,7 @@ void ScrapeLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
     if (b.getProperties().contains ("fill"))
     {
         // Farbiger Schalter (Lead A..D, Mute): an = gefuellt, aus = Rahmen
-        const auto col = juce::Colour::fromString (b.getProperties()["fill"].toString());
+        const auto col = TH.role (b.getProperties()["fill"].toString());
         const bool on = b.getToggleState();
         g.setColour (on ? col : inset);
         g.fillRoundedRectangle (r, 5.0f);
@@ -128,7 +134,7 @@ void ScrapeLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
             g.setColour (juce::Colours::white.withAlpha (down ? 0.2f : 0.1f));
             g.fillRoundedRectangle (r, 6.0f);
         }
-        b.setColour (juce::TextButton::textColourOffId, bgBottom);
+        b.setColour (juce::TextButton::textColourOffId, onAccent);
         return;
     }
     g.setColour (down ? cardBorder.brighter (0.2f) : highlighted ? cardBorder : inset);
@@ -139,8 +145,9 @@ void ScrapeLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
 
 void ScrapeLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool)
 {
+    SCRAPE_THEME (*th)
     auto r = b.getLocalBounds().toFloat().reduced (1.0f);
-    const auto col = juce::Colour::fromString (b.getProperties().getWithDefault ("accent", accent.toString()).toString());
+    const auto col = TH.role (b.getProperties().getWithDefault ("accent", ShooterColours::accent.toString()).toString());
     const auto style = b.getProperties().getWithDefault ("style", "power").toString();
     const bool on = b.getToggleState();
 
@@ -155,11 +162,11 @@ void ScrapeLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton&
         auto right = left.withX (r.getCentreX() + 2.0f);
         g.setColour (col.withAlpha (0.9f));
         g.fillRoundedRectangle (on ? right : left, 4.0f);
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.setColour (on ? textDim : bgBottom);
-        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.setFont (F (11.0f, juce::Font::bold));
+        g.setColour (on ? textDim : onAccent);
+        g.setFont (F (10.0f, juce::Font::bold));
         g.drawFittedText (b.getProperties().getWithDefault ("left", "SOFT").toString(), left.toNearestInt(), juce::Justification::centred, 1, 0.7f);
-        g.setColour (on ? bgBottom : textDim);
+        g.setColour (on ? onAccent : textDim);
         g.drawFittedText (b.getProperties().getWithDefault ("right", "HARD").toString(), right.toNearestInt(), juce::Justification::centred, 1, 0.7f);
         return;
     }
@@ -192,12 +199,12 @@ void ScrapeLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton&
             g.setColour (on ? text : textDim);
             g.fillRect (kb.getX() + (float) i * kw + 0.5f, kb.getY(), kw - 1.0f, kb.getHeight());
         }
-        g.setColour (on ? bgBottom : inset);
+        g.setColour (on ? onAccent : inset);
         for (int i : { 1, 2, 4 })
             g.fillRect (kb.getX() + (float) i * kw - kw * 0.3f, kb.getY(), kw * 0.6f, kb.getHeight() * 0.6f);
 
         g.setColour (on ? text : textDim);
-        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        g.setFont (F (10.5f, juce::Font::bold));
         g.drawText (on ? "CHROMATIC" : "ONE KEY", r.withTrimmedLeft (36.0f), juce::Justification::centredLeft);
         return;
     }
@@ -209,8 +216,8 @@ void ScrapeLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton&
         g.fillRect (r);
         g.setColour (on ? col : (highlighted ? textDim : cardBorder.brighter (0.2f)));
         g.drawRect (r, 1.2f);
-        g.setColour (on ? bgBottom : text);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setColour (on ? onAccent : text);
+        g.setFont (F (13.0f, juce::Font::bold));
         g.drawText (b.getButtonText(), r.toNearestInt(), juce::Justification::centred);
         return;
     }
@@ -226,7 +233,7 @@ void ScrapeLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton&
         g.setColour (on ? col : textDim.withAlpha (0.5f));
         g.fillEllipse (dot);
         g.setColour (on ? text : textDim);
-        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        g.setFont (F (10.5f, juce::Font::bold));
         g.drawFittedText (b.getButtonText(), r.withTrimmedLeft (22.0f).withTrimmedRight (6.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
         return;
     }
@@ -240,13 +247,14 @@ void ScrapeLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton&
     g.setColour (on ? col : textDim.withAlpha (0.5f));
     g.fillEllipse (dot);
     g.setColour (on ? text : textDim);
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    g.setFont (F (11.0f, juce::Font::bold));
     g.drawText (on ? "ON" : "OFF", r.withTrimmedLeft (22.0f), juce::Justification::centred);
 }
 
 void ScrapeLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
                                      int thumbStart, int thumbSize, bool over, bool down)
 {
+    SCRAPE_THEME (*th)
     auto thumb = vertical ? juce::Rectangle<int> (x, thumbStart, w, thumbSize)
                           : juce::Rectangle<int> (thumbStart, y, thumbSize, h);
     g.setColour (textDim.withAlpha (over || down ? 0.6f : 0.3f));
@@ -256,9 +264,10 @@ void ScrapeLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int 
 //==============================================================================
 void Meter::paint (juce::Graphics& g)
 {
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
     auto r = getLocalBounds().toFloat();
     g.setColour (textDim);
-    g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+    g.setFont (F (9.5f, juce::Font::bold));
     g.drawText (isReduction ? "GR" : "OUT", r.withHeight (12.0f).expanded (10.0f, 0.0f), juce::Justification::centred);
     auto bar = r.withTrimmedTop (16.0f).withTrimmedBottom (16.0f);
     g.setColour (inset);
@@ -281,7 +290,7 @@ void Meter::paint (juce::Graphics& g)
         frac = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f);
         label = value > 0.0001f ? juce::String (db, 1) : "-inf";
         auto fill = bar.withTrimmedTop (bar.getHeight() * (1.0f - frac));
-        g.setGradientFill (juce::ColourGradient (value > 1.0f ? clip : colour, 0.0f, bar.getY(),
+        g.setGradientFill (juce::ColourGradient (value > 1.0f ? recRed : colour, 0.0f, bar.getY(),
                                                  colour.darker (0.4f), 0.0f, bar.getBottom(), false));
         g.fillRoundedRectangle (fill, 3.0f);
         // 0-dB-Linie
@@ -291,31 +300,33 @@ void Meter::paint (juce::Graphics& g)
     }
 
     g.setColour (textDim);
-    g.setFont (juce::FontOptions (10.0f));
+    g.setFont (F (10.0f));
     g.drawText (label, r.withTop (r.getBottom() - 14.0f).expanded (12.0f, 0.0f), juce::Justification::centred);
 }
 
 
 void ScrapeLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
+    SCRAPE_THEME (*th)
     juce::Colour c = text;
     if (b.getProperties().contains ("fill"))
-        c = b.getToggleState() ? bgBottom : juce::Colour::fromString (b.getProperties()["fill"].toString());
+        c = b.getToggleState() ? onAccent : TH.role (b.getProperties()["fill"].toString());
     else if ((bool) b.getProperties().getWithDefault ("block", false))
-        c = b.isDown() ? bgBottom : text;
+        c = b.isDown() ? onAccent : text;
     else if ((bool) b.getProperties().getWithDefault ("primary", false))
-        c = bgBottom;
+        c = onAccent;
     if (! b.isEnabled())
         c = c.withAlpha (0.35f);
     g.setColour (c);
-    g.setFont (juce::FontOptions ((float) juce::jmin (13, b.getHeight() - 8), juce::Font::bold));
+    g.setFont (F ((float) juce::jmin (13, b.getHeight() - 8), juce::Font::bold));
     g.drawText (b.getButtonText(), b.getLocalBounds(), juce::Justification::centred);
 }
 
 void ScrapeLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
+    SCRAPE_THEME (*th)
     auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
-    const auto col = juce::Colour::fromString (box.getProperties().getWithDefault ("accent", accent.toString()).toString());
+    const auto col = TH.role (box.getProperties().getWithDefault ("accent", ShooterColours::accent.toString()).toString());
     g.setColour (inset);
     g.fillRoundedRectangle (r, 6.0f);
     g.setColour (box.isMouseOver (true) ? col : cardBorder.brighter (0.15f));
@@ -329,6 +340,7 @@ void ScrapeLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int
 
 void ScrapeLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
 {
+    SCRAPE_THEME (*th)
     label.setBounds (8, 0, box.getWidth() - 28, box.getHeight());
     label.setFont (getComboBoxFont (box));
     label.setColour (juce::Label::textColourId, text);
@@ -337,10 +349,11 @@ void ScrapeLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& 
 void ScrapeLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float minPos, float maxPos,
                                         juce::Slider::SliderStyle style, juce::Slider& s)
 {
+    SCRAPE_THEME (*th)
     if (style != juce::Slider::LinearBar)
         return LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, minPos, maxPos, style, s);
 
-    const auto col = juce::Colour::fromString (s.getProperties().getWithDefault ("accent", accent.toString()).toString());
+    const auto col = TH.role (s.getProperties().getWithDefault ("accent", ShooterColours::accent.toString()).toString());
     auto r = juce::Rectangle<int> (x, y, w, h).toFloat();
     g.setColour (knobTrack);
     g.fillRoundedRectangle (r, r.getHeight() * 0.5f);

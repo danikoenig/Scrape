@@ -1,8 +1,7 @@
 #include "BrowserPanel.h"
 #include "PageCapture.h"
-#include "Colours.h"
+#include "Look.h"
 
-using namespace ShooterColours;
 
 namespace
 {
@@ -76,14 +75,8 @@ BrowserPanel::BrowserPanel (ScrapeProcessor& p) : processor (p)
 
     address.setMultiLine (false);
     address.setReturnKeyStartsNewLine (false);
-    address.setFont (juce::FontOptions (13.0f));
-    address.setColour (juce::TextEditor::backgroundColourId, inset);
-    address.setColour (juce::TextEditor::textColourId, text);
-    address.setColour (juce::TextEditor::outlineColourId, cardBorder);
-    address.setColour (juce::TextEditor::focusedOutlineColourId, accent);
     address.setIndents (10, 6);
     address.setSelectAllWhenFocused (true);
-    address.setTextToShowWhenEmpty ("Search or enter a web address", textDim);
     address.onReturnKey = [this] { goTo (address.getText()); view->grabKeyboardFocus(); };
     addAndMakeVisible (address);
 
@@ -104,8 +97,21 @@ BrowserPanel::BrowserPanel (ScrapeProcessor& p) : processor (p)
 
 BrowserPanel::~BrowserPanel() = default;
 
+void BrowserPanel::lookAndFeelChanged()
+{
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
+    address.setColour (juce::TextEditor::backgroundColourId, inset);
+    address.setColour (juce::TextEditor::textColourId, text);
+    address.setColour (juce::TextEditor::outlineColourId, cardBorder);
+    address.setColour (juce::TextEditor::focusedOutlineColourId, accent);
+    address.setTextToShowWhenEmpty ("Search or enter a web address", textDim);
+    address.setFont (F (13.0f));
+    address.applyColourToAllText (text);
+}
+
 void BrowserPanel::paint (juce::Graphics& g)
 {
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
     g.setColour (inset);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
 }

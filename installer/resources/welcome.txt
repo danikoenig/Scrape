@@ -12,4 +12,4 @@ Requirements: Apple Silicon Mac (M1 or newer), macOS 11 or newer.
 
 Installiert Scrape als VST3 und als Audio Unit (für Logic Pro und GarageBand).
 
-On first recording macOS asks for permission to record system audio.
+To record the browser sound, allow your DAW once: System Settings > Privacy & Security > Screen & System Audio Recording > System Audio Recording Only > + . Then restart the DAW.

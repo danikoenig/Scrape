@@ -20,6 +20,8 @@ public:
         repaint();
     }
 
+    void setFrameColour (juce::Colour c) { colour = c; repaint(); }
+
     void paint (juce::Graphics& g) override
     {
         const float fw = 4.0f * scale, cr = 10.0f * scale;
@@ -29,10 +31,11 @@ public:
         ring.addRoundedRectangle (full.getX() + fw, full.getY() + fw, full.getWidth() - 2 * fw, full.getHeight() - 2 * fw,
                                   juce::jmax (2.0f, cr - fw), juce::jmax (2.0f, cr - fw), false, false, true, true);
         ring.setUsingNonZeroWinding (false);
-        g.setColour (juce::Colour (0xffff7a2f));
+        g.setColour (colour);
         g.fillPath (ring);
     }
 
 private:
     float scale = 1.0f;
+    juce::Colour colour { 0xffff7a2f };
 };

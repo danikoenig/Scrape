@@ -71,7 +71,7 @@ T = {
     ("Double-click", "Shows the whole sample again. When not zoomed, it resets the trim. While zoomed, <b>Alt + double-click</b> resets the trim."),
   ]),
   ("slice", "SLICE MODE", [
-    ("SLICE", "Cuts the trimmed part into slices and plays one slice per key, starting on C1 (like Ableton Simpler). Slices play at their original pitch."),
+    ("SLICE", "Cuts the trimmed part into slices and plays one slice per key, starting on C1 (like Ableton Simpler, other keys: menu top right). Slices play at their original pitch."),
     ("SENS", "Transient sensitivity (0 to 99, like ReCycle). Higher = more slices."),
     ("Markers", "Click a slice to select and hear it. Click a marker triangle to hide or show that slice boundary."),
     ("KEYS &lt; &gt;", "Moves the first slice to another key. The range is shown next to it."),
@@ -91,6 +91,7 @@ T = {
     ("SLICE", "Slice mode on / off (see above)."),
     ("MONO / POLY", "Mono: a new key chokes the previous one. Poly: keys ring out together."),
     ("CHROMATIC", "On: the pitch follows the MIDI key. Off: every key plays the sample at the same pitch."),
+    ("Menu (three lines)", "<b>Theme</b>: Init, Light Gray, Dark, Colorblind. <b>Keyboard range</b>: the key of slice 1, for example C3 for a small keyboard. <b>Learn</b> takes the next key you play. <b>Start new instances on</b> keeps the setting for new instances, also in Keeper, CHOP, Chopper and Repetitor. <b>INIT</b>: sample, slices and all knobs back to start, your recordings stay on disk."),
   ]),
   ("knob", "PLAYBACK", [
     ("Start / Length", "Start point and length inside the trimmed part (in %). Handy for playing a smaller piece without cutting."),
@@ -110,6 +111,14 @@ T = {
     ("Low Cut / High Cut", "Filters at both ends. Off at the outer positions."),
   ]),
  ],
+ "perm_h": "Before the first recording: allow your DAW",
+ "perm_text": "macOS only lets Scrape record the browser sound if your DAW has the permission for system audio. It usually does not ask, the recording just stays silent. You do this once per DAW:",
+ "perm_steps": [
+   "Open System Settings &gt; Privacy &amp; Security &gt; <b>Screen &amp; System Audio Recording</b>.",
+   "Under <b>System Audio Recording Only</b>, click + and add your DAW (Ableton Live, Bitwig Studio ...). Switch it on.",
+   "Quit the DAW completely and start it again.",
+ ],
+ "perm_note": "If a recording stays silent, Scrape shows these steps and a button that opens the settings.",
  "rec_h": "Recording other apps (Spotify, Safari, Chrome ...)",
  "rec_text": ("The built-in browser cannot sign in to most services (YouTube, Netflix and others block sign-in in embedded browsers), "
               "and copy protected video services play no sound into it. To sample other programs, send their sound to an audio input and record from there:"),
@@ -121,7 +130,7 @@ T = {
  "good": "Good to know",
  "good_rows": [
    "Recordings are saved in ~/Music/Scrape. Dragged WAV files go to ~/Music/Scrape/Export.",
-   "Recording the browser sound needs macOS 14.2 or newer. macOS asks once for permission to record audio. If nothing is recorded, check System Settings &gt; Privacy &amp; Security &gt; Screen &amp; System Audio Recording and allow your DAW.",
+   "Recording the browser sound needs macOS 14.2 or newer.",
    "The window opens at 1280 x 780. Drag the bottom right corner to make it bigger (it cannot get smaller, so the knobs stay a good size). The size is saved with the project.",
    "The browser opens freesound.org by default. The last page you visited is restored with the project.",
    "All parameters can be automated in the DAW. Your sample, trim, slices and settings are saved with the project.",
@@ -185,6 +194,7 @@ T = {
     ("SLICE", "Slice-Modus an / aus (siehe oben)."),
     ("MONO / POLY", "Mono: eine neue Taste würgt die vorherige ab. Poly: Tasten klingen zusammen aus."),
     ("CHROMATIC", "An: die Tonhöhe folgt der MIDI-Taste. Aus: jede Taste spielt das Sample in derselben Tonhöhe."),
+    ("Menü (drei Striche)", "<b>Theme</b>: Init, Light Gray, Dark, Colorblind. <b>Keyboard range</b>: die Taste von Slice 1, zum Beispiel C3 für ein kleines Keyboard. <b>Learn</b> übernimmt die nächste gespielte Taste. <b>Start new instances on</b> merkt sich die Einstellung für neue Instanzen, auch in Keeper, CHOP, Chopper und Repetitor. <b>INIT</b>: Sample, Slices und alle Regler zurück auf Anfang, deine Aufnahmen bleiben auf der Platte."),
   ]),
   ("knob", "PLAYBACK", [
     ("Start / Length", "Startpunkt und Länge innerhalb des getrimmten Teils (in %). Praktisch, um ein kleineres Stück zu spielen, ohne zu schneiden."),
@@ -204,6 +214,14 @@ T = {
     ("Low Cut / High Cut", "Filter an beiden Enden. An den äusseren Positionen aus."),
   ]),
  ],
+ "perm_h": "Vor der ersten Aufnahme: DAW erlauben",
+ "perm_text": "macOS lässt Scrape den Browser-Ton nur aufnehmen, wenn deine DAW die Erlaubnis für Systemaudio hat. Meistens fragt macOS nicht danach, die Aufnahme bleibt einfach still. Das machst du einmal pro DAW:",
+ "perm_steps": [
+   "Öffne Systemeinstellungen &gt; Datenschutz &amp; Sicherheit &gt; <b>Aufnahme von Bildschirm &amp; Systemaudio</b>.",
+   "Klicke bei <b>Nur Aufnahme von Systemaudio</b> auf + und füge deine DAW hinzu (Ableton Live, Bitwig Studio ...). Schalte sie ein.",
+   "Beende die DAW ganz und starte sie neu.",
+ ],
+ "perm_note": "Bleibt eine Aufnahme still, zeigt Scrape diese Schritte und einen Button, der die Einstellungen öffnet.",
  "rec_h": "Andere Programme aufnehmen (Spotify, Safari, Chrome ...)",
  "rec_text": ("Im eingebauten Browser kannst du dich bei den meisten Diensten nicht anmelden (YouTube, Netflix und andere blockieren die Anmeldung in eingebetteten Browsern), "
               "und kopiergeschützte Videodienste spielen dort keinen Ton. Um andere Programme zu sampeln, schickst du ihren Ton auf einen Audio-Eingang und nimmst dort auf:"),
@@ -215,7 +233,7 @@ T = {
  "good": "Gut zu wissen",
  "good_rows": [
    "Aufnahmen werden in ~/Music/Scrape gespeichert. Gezogene WAV-Dateien landen in ~/Music/Scrape/Export.",
-   "Die Aufnahme des Browser-Tons braucht macOS 14.2 oder neuer. macOS fragt einmal nach der Erlaubnis, Audio aufzunehmen. Wird nichts aufgenommen: Systemeinstellungen &gt; Datenschutz &amp; Sicherheit &gt; Bildschirm- &amp; Systemaudioaufnahme, dort die DAW erlauben.",
+   "Die Aufnahme des Browser-Tons braucht macOS 14.2 oder neuer.",
    "Das Fenster öffnet mit 1280 x 780. Ziehe die untere rechte Ecke, um es grösser zu machen (kleiner geht nicht, damit die Knöpfe gut greifbar bleiben). Die Grösse wird mit dem Projekt gespeichert.",
    "Der Browser öffnet standardmässig freesound.org. Die zuletzt besuchte Seite wird mit dem Projekt wiederhergestellt.",
    "Alle Parameter lassen sich in der DAW automatisieren. Sample, Trim, Slices und Einstellungen werden mit dem Projekt gespeichert.",
@@ -287,8 +305,8 @@ def build(lang, version, shot, out):
 
     img = Image(shot)
     ratio = img.imageHeight / float(img.imageWidth)
-    img.drawWidth = fw
-    img.drawHeight = fw * ratio
+    img.drawWidth = fw * 0.9
+    img.drawHeight = fw * 0.9 * ratio
     s.append(img)
     s.append(Spacer(1, 6))
 
@@ -300,6 +318,11 @@ def build(lang, version, shot, out):
     for key, title, rows in t["secs"]:
         s.append(KeepTogether([section_title(title, SEC[key], fw), Spacer(1, 3), kv_table(rows, fw, SEC[key]), Spacer(1, 8)]))
 
+    s.append(Paragraph(t["perm_h"], H1))
+    s.append(Paragraph(t["perm_text"], BODY))
+    for i, r in enumerate(t["perm_steps"], 1):
+        s.append(Paragraph(r, BULLET, bulletText="%d." % i))
+    s.append(Paragraph(t["perm_note"], BODY))
     s.append(Paragraph(t["rec_h"], H1))
     s.append(Paragraph(t["rec_text"], BODY))
     for i, r in enumerate(t["rec_steps"], 1):

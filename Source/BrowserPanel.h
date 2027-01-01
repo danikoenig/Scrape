@@ -14,6 +14,7 @@ public:
 
     void resized() override;
     void paint (juce::Graphics&) override;
+    void lookAndFeelChanged() override;
 
     void armPage (bool on);
     void pauseMedia();      // haelt Video und Audio der Seite an

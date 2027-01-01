@@ -1,13 +1,12 @@
 #include "WaveformView.h"
+#include "Look.h"
 #include "Colours.h"
 #include <cmath>
 
-using namespace ShooterColours;
 
 namespace
 {
     const juce::Colour waveDim { 0xff4a4d55 };
-    const juce::Colour recRed  { 0xffff4d5e };
 }
 
 WaveformView::WaveformView (ScrapeProcessor& p) : processor (p)
@@ -173,6 +172,7 @@ void WaveformView::refresh()
 
 void WaveformView::paint (juce::Graphics& g)
 {
+    SCRAPE_THEME (ScrapeLookAndFeel::of (*this))
     auto bounds = getLocalBounds().toFloat();
 
     g.setColour (inset);
@@ -184,10 +184,10 @@ void WaveformView::paint (juce::Graphics& g)
     if (pk.isEmpty())
     {
         g.setColour (textDim);
-        g.setFont (juce::FontOptions (15.0f));
+        g.setFont (F (15.0f));
         g.drawFittedText (recording ? "Listening..." : "Browse, press REC while the page plays",
                           getLocalBounds().translated (0, -8), juce::Justification::centred, 1);
-        g.setFont (juce::FontOptions (11.0f));
+        g.setFont (F (11.0f));
         g.drawFittedText (recording ? "" : "or drop an audio file here", getLocalBounds().translated (0, 14),
                           juce::Justification::centred, 1);
         return;
@@ -208,7 +208,7 @@ void WaveformView::paint (juce::Graphics& g)
         for (double s : steps)
             if (visSec / s <= 12.0) { step = s; break; }
 
-        g.setFont (juce::FontOptions (9.5f));
+        g.setFont (F (9.5f));
         const int decimals = step < 0.001 ? 4 : (step < 0.01 ? 3 : (step < 0.1 ? 2 : 1));
         for (auto k = (juce::int64) std::ceil (visStart / step - 1.0e-9); (double) k * step <= visStart + visSec + 1.0e-9; ++k)
         {
@@ -320,7 +320,7 @@ void WaveformView::paint (juce::Graphics& g)
         else         flag.addRoundedRectangle (x - 12.0f, fy, 12.0f, 16.0f, 3.0f, 3.0f, true, false, true, false);
         g.fillPath (flag);
         g.setColour (inset);
-        g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+        g.setFont (F (9.0f, juce::Font::bold));
         g.drawText (isStart ? "S" : "E", juce::Rectangle<float> (isStart ? x : x - 12.0f, fy, 12.0f, 16.0f),
                     juce::Justification::centred);
     };
@@ -332,7 +332,7 @@ void WaveformView::paint (juce::Graphics& g)
         const int num = (int) bounds.size() - 1;
         const int sel = processor.getSelectedSlice();
         const float total = (float) pk.numSourceSamples;
-        g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+        g.setFont (F (9.0f, juce::Font::bold));
         for (int i = 0; i < num; ++i)
         {
             const float x = xForFrac ((float) bounds[(size_t) i] / total);
@@ -378,7 +378,7 @@ void WaveformView::paint (juce::Graphics& g)
     {
         const double region = (double) (endFrac() - startFrac()) * totalSec;
         g.setColour (text);
-        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.setFont (F (11.0f, juce::Font::bold));
         g.drawText (juce::String (region, 2) + " s", juce::Rectangle<float> ((xs + xe) * 0.5f - 40.0f, a.getBottom() - 18.0f, 80.0f, 14.0f),
                     juce::Justification::centred);
     }
